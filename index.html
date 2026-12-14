@@ -299,14 +299,58 @@ let selL=null;
 function hit(pts,zu,id){L.polyline(zu?pts.concat([pts[0]]):pts,{weight:22,opacity:0}).addTo(lay).on('click',ev=>{if(drawing)return;L.DomEvent.stopPropagation(ev);openLinie(id)})}
 const lenM=pts=>{let m=0;for(let i=1;i<pts.length;i++)m+=dist(pts[i-1],pts[i]);return m};
 const lenTxt=m=>m>=1000?(m/1000).toFixed(2).replace('.',',')+' km':Math.round(m)+' m';
+function undoToast(t,undo){const d=document.createElement('div');d.className='toast';d.style.display='flex';d.style.gap='12px';d.style.alignItems='center';d.innerHTML='<span>'+esc(t)+'</span>';const b=document.createElement('button');b.textContent='Rückgängig';b.className='acc';b.style.minHeight='36px';b.style.padding='6px 12px';b.onclick=()=>{undo();d.remove();toast('Wiederhergestellt')};d.appendChild(b);document.body.appendChild(d);setTimeout(()=>d.remove(),8000)}
+let editId=null;
+function linieEdit(id){
+  const r=rev();let l;
+  if(id==='alt')l={id:'alt',typ:'grenze',name:'Reviergrenze',punkte:(r.grenze||[])};else l=(r.linien||[]).find(x=>x.id===id);
+  if(!l)return;const t=LT[l.typ]||LT.sonst;
+  let pts=l.punkte.map(p=>L.latLng(p.lat,p.lng)),zu=t.zu&&!l.offen,extra=[],mode='punkt';const hist=[];
+  editId=id;drawing=true;selL=null;draw();
+  const g=L.layerGroup().addTo(map),bar=$('#drawbar');bar.classList.remove('hidden');
+  const snap=()=>hist.push(JSON.stringify({p:pts.map(x=>[x.lat,x.lng]),zu,e:extra.map(a=>a.map(x=>[x.lat,x.lng]))}));
+  const segs=()=>{const n=pts.length,o=[];for(let i=0;i<n-1;i++)o.push(i);if(zu&&n>2)o.push(n-1);return o};
+  const ic=(c,sz,txt)=>L.divIcon({className:'',iconSize:[sz,sz],iconAnchor:[sz/2,sz/2],html:'<div style="width:'+sz+'px;height:'+sz+'px;border-radius:50%;background:'+c+';border:2px solid #1d3527;display:grid;place-items:center;font:700 12px sans-serif;color:#fff">'+(txt||'')+'</div>'});
+  function render(){
+    g.clearLayers();
+    extra.forEach(a=>L.polyline(a,{color:t.c,weight:3,dashArray:'2 6'}).addTo(g));
+    (zu?L.polygon(pts,{color:t.c,weight:4,fillOpacity:.05}):L.polyline(pts,{color:t.c,weight:4})).addTo(g);
+    if(mode==='punkt')pts.forEach((p,i)=>{const m=L.marker(p,{icon:ic('#fff',22),draggable:true}).addTo(g);
+      m.on('dragstart',snap);m.on('dragend',()=>{pts[i]=m.getLatLng();render()});
+      m.on('click',ev=>{L.DomEvent.stopPropagation(ev);if(pts.length<=(zu?3:2))return toast('Zu wenige Punkte');snap();pts.splice(i,1);render()})});
+    segs().forEach(i=>{const a=pts[i],b=pts[(i+1)%pts.length],mid=L.latLng((a.lat+b.lat)/2,(a.lng+b.lng)/2);
+      const m=L.marker(mid,{icon:mode==='punkt'?ic('#ffffffaa',16,'+'):ic('#d23b2e',26,'✕')}).addTo(g);
+      m.on('click',ev=>{L.DomEvent.stopPropagation(ev);snap();
+        if(mode==='punkt'){pts.splice(i+1,0,mid)}
+        else if(zu){pts=pts.slice(i+1).concat(pts.slice(0,i+1));zu=false}
+        else{const A=pts.slice(0,i+1),B=pts.slice(i+1);if(A.length>=2){pts=A;if(B.length>=2)extra.push(B)}else pts=B;if(pts.length<2){hist.pop();return toast('Abschnitt kann nicht gelöscht werden')}}
+        render()})});
+    bar.innerHTML='<div class="row" style="margin-bottom:8px"><button class="'+(mode==='punkt'?'':'sec')+'" id="mP">Punkte</button><button class="'+(mode==='abs'?'warn':'sec')+'" id="mA">Abschnitt löschen</button></div><div class="mut" style="margin-bottom:8px">'+(mode==='punkt'?'Weiße Punkte ziehen = verschieben, antippen = löschen. „+“ in der Mitte = neuen Punkt einfügen.':'Rotes ✕ auf einem Abschnitt antippen = nur diesen Abschnitt entfernen.')+'</div><div class="row"><button class="sec" id="eNo">Abbrechen</button><button class="sec" id="eUn"'+(hist.length?'':' disabled')+'>↶</button><button id="eOk">Speichern</button></div>';
+    $('#mP').onclick=()=>{mode='punkt';render()};$('#mA').onclick=()=>{mode='abs';render()};
+    $('#eNo').onclick=end;
+    $('#eUn').onclick=()=>{const h=hist.pop();if(!h)return;const o=JSON.parse(h);pts=o.p.map(x=>L.latLng(x[0],x[1]));zu=o.zu;extra=o.e.map(a=>a.map(x=>L.latLng(x[0],x[1])));render()};
+    $('#eOk').onclick=()=>{
+      const P=a=>a.map(x=>({lat:+x.lat.toFixed(6),lng:+x.lng.toFixed(6)})),now=new Date().toISOString();
+      const vor={linien:r.linien||[],grenze:r.grenze||[]};
+      let ls=(r.linien||[]).slice();
+      const me2={id:id==='alt'?Date.now().toString(36):id,typ:l.typ,name:l.name,punkte:P(pts),offen:t.zu&&!zu,by:l.by||S.name,at:l.at||now,editBy:S.name,editAt:now};
+      ls=id==='alt'?ls.concat([me2]):ls.map(y=>y.id===id?me2:y);
+      extra.forEach((a,k)=>ls.push({id:Date.now().toString(36)+k,typ:l.typ,name:l.name+' ('+(k+2)+')',punkte:P(a),offen:t.zu,by:S.name,at:now}));
+      const d={linien:ls};if(id==='alt')d.grenze=[];
+      upd('reviere',r.id,d);end();undoToast('Linie gespeichert',()=>upd('reviere',r.id,vor))};
+  }
+  function end(){drawing=false;editId=null;map.removeLayer(g);bar.classList.add('hidden');draw()}
+  map.fitBounds(L.latLngBounds(pts).pad(.2));render();
+}
 function openLinie(id){
   const r=rev();let l,pts;
   if(id==='alt'){pts=grenze(r);l={id:'alt',typ:'grenze',name:'Reviergrenze',by:r.by}}else{l=(r.linien||[]).find(x=>x.id===id);if(!l)return;pts=l.punkte.map(p=>[p.lat,p.lng])}
-  const t=LT[l.typ]||LT.sonst;selL=id;draw();
-  sheet(t.n,'<h2>'+esc(l.name||t.n)+'</h2><div class="mut">'+t.n+' · '+pts.length+' Punkte · '+lenTxt(lenM(t.zu?pts.concat([pts[0]]):pts))+(t.zu?' Umfang':'')+(l.by?' · von '+esc(l.by):'')+'</div><p class="mut">Die Linie ist auf der Karte dicker hervorgehoben.</p>'+
-  '<div class="row" style="margin-top:12px">'+(id!=='alt'?'<button class="sec" id="lnRen">Umbenennen</button>':'')+'<button class="warn" id="lnDel">Linie löschen</button></div>',()=>{
+  const t=LT[l.typ]||LT.sonst,zu=t.zu&&!l.offen;selL=id;draw();
+  sheet(t.n,'<h2>'+esc(l.name||t.n)+'</h2><div class="mut">'+t.n+' · '+pts.length+' Punkte · '+lenTxt(lenM(zu?pts.concat([pts[0]]):pts))+(zu?' Umfang':'')+(l.by?' · von '+esc(l.by):'')+'</div><p class="mut">Die Linie ist auf der Karte dicker hervorgehoben.</p>'+
+  '<button id="lnEd" style="width:100%;margin-top:12px">Punkte / Abschnitte bearbeiten</button><div class="row" style="margin-top:8px">'+(id!=='alt'?'<button class="sec" id="lnRen">Umbenennen</button>':'')+'<button class="warn" id="lnDel">Ganze Linie löschen</button></div>',()=>{
+    $('#lnEd').onclick=()=>needAdmin(()=>{close();linieEdit(id)});
     if($('#lnRen'))$('#lnRen').onclick=()=>needAdmin(()=>ask('Name','',[{l:'Name',v:l.name}],x=>{upd('reviere',r.id,{linien:(r.linien||[]).map(y=>y.id===id?Object.assign({},y,{name:x[0]}):y)});close()}));
-    $('#lnDel').onclick=()=>needAdmin(()=>sheet('Löschen?','<p>„'+esc(l.name||t.n)+'“ wirklich löschen?</p><div class="row"><button class="sec" id="dNo">Abbrechen</button><button class="warn" id="dYes">Löschen</button></div>',()=>{$('#dNo').onclick=()=>openLinie(id);$('#dYes').onclick=()=>{upd('reviere',r.id,id==='alt'?{grenze:[]}:{linien:(r.linien||[]).filter(y=>y.id!==id)});selL=null;close();toast('Linie gelöscht')}}));
+    $('#lnDel').onclick=()=>needAdmin(()=>sheet('Löschen?','<p>„'+esc(l.name||t.n)+'“ wirklich löschen?</p><div class="row"><button class="sec" id="dNo">Abbrechen</button><button class="warn" id="dYes">Löschen</button></div>',()=>{$('#dNo').onclick=()=>openLinie(id);$('#dYes').onclick=()=>{const vor=id==='alt'?{grenze:r.grenze}:{linien:r.linien||[]};upd('reviere',r.id,id==='alt'?{grenze:[]}:{linien:(r.linien||[]).filter(y=>y.id!==id)});selL=null;close();undoToast('Linie gelöscht',()=>upd('reviere',r.id,vor))}}));
   });
 }
 function draw(){
@@ -317,9 +361,9 @@ function draw(){
   $('#title').textContent=r?r.name:'Revier';
   $('#userBtn').textContent=S.name||'…';
   if(!r)return;
-  const g=grenze(r);if(g.length>2){grenzeL=L.polygon(g,{color:'#ff7a1a',weight:selL==='alt'?6:3,fillOpacity:.04,dashArray:'8 6'}).addTo(map);hit(g,true,'alt')}
-  for(const l of r.linien||[]){const t=LT[l.typ]||LT.sonst,pts=l.punkte.map(p=>[p.lat,p.lng]),w=selL===l.id?t.w+4:t.w;
-    (t.zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,t.zu,l.id)}
+  const g=grenze(r);if(g.length>2&&editId!=='alt'){grenzeL=L.polygon(g,{color:'#ff7a1a',weight:selL==='alt'?6:3,fillOpacity:.04,dashArray:'8 6'}).addTo(map);hit(g,true,'alt')}
+  for(const l of r.linien||[]){const t=LT[l.typ]||LT.sonst,zu=t.zu&&!l.offen,pts=l.punkte.map(p=>[p.lat,p.lng]),w=selL===l.id?t.w+4:t.w;if(editId===l.id)continue;
+    (zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,zu,l.id)}
   for(const e of S.einr){
     const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
     const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
