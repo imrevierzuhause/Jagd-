@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3527">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Revier">
+<title>Revier-App</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--g:#1d3527;--g2:#2c4a37;--bg:#f4f1ea;--ink:#1b1f1c;--mut:#6b716c;--line:#ddd8cc;--acc:#ff7a1a;--ok:#2e9e4f;--bad:#d23b2e;--blue:#1f6feb;--card:#fff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,input,select,textarea{font:inherit}
+input,select,textarea{font-size:16px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+textarea{min-height:70px}
+button{cursor:pointer;border:0;border-radius:10px;padding:11px 14px;background:var(--g);color:#fff;font-weight:600;min-height:44px}
+button.sec{background:#e9e5da;color:var(--ink)}
+button.warn{background:var(--bad)}
+button.acc{background:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+h2{font-size:22px;margin:0 0 6px;line-height:1.15}
+h3{font-size:17px;margin:18px 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.mut{color:var(--mut);font-size:14px}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:#e9e5da;margin:2px 4px 2px 0}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#top{position:fixed;top:0;left:0;right:0;z-index:1000;background:var(--g);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;align-items:center;gap:8px}
+#top b{font-size:18px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#top select{width:auto;max-width:45%;padding:6px 8px;background:var(--g2);color:#fff;border-color:#4b6b55}
+#userBtn{background:var(--g2);padding:6px 10px;min-height:36px;font-size:14px}
+#map{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top) + 56px);bottom:calc(env(safe-area-inset-bottom) + 64px);z-index:1}
+
+#nav{position:fixed;bottom:0;left:0;right:0;z-index:1000;background:#fff;border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+#nav button{flex:1;background:none;color:var(--mut);border-radius:0;font-size:12px;font-weight:600;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px}
+#nav button.on{color:var(--g)}
+#nav svg{width:24px;height:24px}
+#nav .mic{color:#fff}
+#nav .mic span{background:var(--acc);border-radius:50%;width:52px;height:52px;display:grid;place-items:center;margin-top:-22px;box-shadow:0 3px 10px #0004}
+
+#wind{position:fixed;z-index:900;right:10px;top:calc(env(safe-area-inset-top) + 66px);background:#fffffff0;border-radius:14px;padding:6px 8px;text-align:center;box-shadow:0 2px 10px #0003;width:108px}
+#wind svg{width:92px;height:92px;display:block;margin:auto}
+#wind .v{font-weight:700;font-size:14px}#wind .s{font-size:11px;color:var(--mut)}
+#sun{position:fixed;z-index:900;left:10px;top:calc(env(safe-area-inset-top) + 66px);background:#fffffff0;border-radius:14px;padding:6px 10px;box-shadow:0 2px 10px #0003;font-size:12px;line-height:1.5}
+#sun b{font-size:13px}
+#fabs{position:fixed;z-index:900;right:10px;bottom:calc(env(safe-area-inset-bottom) + 80px);display:flex;flex-direction:column;gap:10px}
+#fabs button{width:50px;height:50px;border-radius:50%;padding:0;background:#fff;color:var(--g);box-shadow:0 2px 10px #0004;display:grid;place-items:center}
+#fabs button.on{background:var(--blue);color:#fff}
+#fabs svg{width:24px;height:24px}
+#cross{position:fixed;z-index:800;left:50%;top:calc((env(safe-area-inset-top) + 56px + 100vh - env(safe-area-inset-bottom) - 64px)/2);transform:translate(-50%,-50%);pointer-events:none;width:44px;height:44px}
+#drawbar{position:fixed;z-index:950;left:10px;right:70px;bottom:calc(env(safe-area-inset-bottom) + 80px);background:#fff;border-radius:14px;padding:10px;box-shadow:0 2px 10px #0004}
+
+.pin{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;border:3px solid #fff;box-shadow:0 1px 5px #0007;position:relative}
+.pin.wg{border-color:var(--ok);box-shadow:0 0 0 3px var(--ok),0 1px 5px #0007}
+.pin.wb{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad),0 1px 5px #0007}
+.pin .bel{position:absolute;top:-8px;right:-10px;background:var(--blue);color:#fff;font-size:9px;padding:1px 4px;border-radius:6px}
+.mk{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px #0007}
+.me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px #1f6feb40}
+
+#sheet{position:fixed;z-index:2000;left:0;right:0;bottom:0;max-height:88vh;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -4px 20px #0004;display:flex;flex-direction:column;transform:translateY(105%);transition:transform .22s}
+#sheet.open{transform:none}
+#sheet .hd{display:flex;align-items:center;gap:8px;padding:12px 14px 6px}
+#sheet .hd b{flex:1;font-size:13px;color:var(--mut)}
+#sheet .hd button{min-height:36px;padding:6px 12px}
+#sheetBody{overflow:auto;padding:4px 16px calc(env(safe-area-inset-bottom) + 24px)}
+#veil{position:fixed;inset:0;z-index:1500;background:#0005}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.list .card{display:flex;gap:10px;align-items:flex-start}
+.list .card>div{flex:1}
+.bar{height:10px;background:#e9e5da;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g)}
+.winds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.winds label{margin:0;display:flex;align-items:center;justify-content:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:10px;min-height:44px;color:var(--ink);font-weight:600}
+.winds input{width:auto}
+.chk{display:flex;gap:10px;align-items:center}
+.chk input{width:22px;height:22px}
+.done{text-decoration:line-through;color:var(--mut)}
+.toast{position:fixed;z-index:3000;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;max-width:90vw}
+.speak{font-size:18px;background:#fff;border:2px dashed var(--acc);border-radius:12px;padding:12px;min-height:56px}
+.rec{animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.5}}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+#print{display:none}
+@media print{body{overflow:visible;background:#fff}body>*{display:none!important}#print{display:block!important;padding:10mm;font-size:12pt}#print table{font-size:10pt}}
+</style>
+</head>
+<body>
+<div id="top"><b id="title">Revier</b><select id="revSel" aria-label="Revier wählen"></select><button id="userBtn">?</button></div>
+<div id="map"></div>
+
+<div id="sun" aria-live="polite"></div>
+<div id="wind" role="button" tabindex="0" aria-label="Wind aktualisieren">
+<svg viewBox="-50 -50 100 100" aria-hidden="true">
+<circle r="46" fill="#fff" stroke="#1d3527" stroke-width="2"/>
+<g id="ticks"></g>
+<text y="-33" text-anchor="middle" font-size="11" font-weight="800" fill="#d23b2e">N</text>
+<text x="35" y="4" text-anchor="middle" font-size="10" font-weight="700">O</text>
+<text y="41" text-anchor="middle" font-size="10" font-weight="700">S</text>
+<text x="-35" y="4" text-anchor="middle" font-size="10" font-weight="700">W</text>
+<g id="arrow"><path d="M0,-26 L7,-6 L2,-8 L2,26 L-2,26 L-2,-8 L-7,-6Z" fill="#ff7a1a" stroke="#1d3527" stroke-width="1"/></g>
+</svg>
+<div class="v" id="windV">Wind …</div><div class="s" id="windS">tippen zum Laden</div>
+</div>
+
+<div id="fabs">
+<button id="fLayer" aria-label="Kartenhintergrund wechseln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
+<button id="fAdd" aria-label="Etwas auf der Karte setzen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></button>
+<button id="fGps" aria-label="Meinen Standort zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+</div>
+<svg id="cross" class="hidden" viewBox="0 0 44 44"><circle cx="22" cy="22" r="8" fill="none" stroke="#ff7a1a" stroke-width="3"/><path d="M22 2v12M22 30v12M2 22h12M30 22h12" stroke="#ff7a1a" stroke-width="3"/></svg>
+<div id="drawbar" class="hidden"></div>
+
+<nav id="nav">
+<button data-t="karte" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/></svg>Karte</button>
+<button data-t="arbeit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg>Arbeiten</button>
+<button data-t="erfassen" class="mic"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>Abschuss</button>
+<button data-t="strecke"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Strecke</button>
+<button data-t="mehr"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>Mehr</button>
+</nav>
+
+<div id="veil" class="hidden"></div>
+<div id="sheet" role="dialog" aria-modal="true"><div class="hd"><b id="sheetTitle"></b><button class="sec" id="sheetClose">Schließen</button></div><div id="sheetBody"></div></div>
+<div id="print"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/suncalc@1.9.0/suncalc.js"></script>
+<script>
+{
+/* ---------- Stammdaten ---------- */
+const TYPEN={kanzel:{n:'Kanzel',c:'#1d3527',s:'K'},hochsitz:{n:'Hochsitz',c:'#2c5f3f',s:'H'},leiter:{n:'Leiter',c:'#4c7a3a',s:'L'},bock:{n:'Drückjagdbock',c:'#7a5a2c',s:'D'},kirrung:{n:'Kirrung',c:'#8a3b2c',s:'Ki'},luder:{n:'Luderplatz',c:'#5a2c4a',s:'Lu'},wildacker:{n:'Wildacker',c:'#6b8a1f',s:'W'},salz:{n:'Salzlecke',c:'#5a6b7a',s:'S'},fuetterung:{n:'Fütterung',c:'#8a6b1f',s:'F'}};
+const SITZE=['kanzel','hochsitz','leiter','bock'];
+const MK={sichtung:{n:'Sichtung',c:'#1f6feb',s:'👁'},anschuss:{n:'Anschuss',c:'#d23b2e',s:'✕'},schaden:{n:'Wildschaden',c:'#8a6b1f',s:'!'}};
+MK.sichtung.s='S';
+// Wildarten: Bezeichnung, Geschlecht, Altersklasse, Suchwörter
+const WILD={
+Rehwild:{k:['reh','rehwild'],b:[['Bockkitz','m','Kitz',['bockkitz']],['Rickenkitz','w','Kitz',['rickenkitz','geißkitz']],['Kitz','?','Kitz',['kitz']],['Jährling','m','AK 1',['jährling','jährlingsbock','spießer','spießbock']],['Schmalreh','w','AK 1',['schmalreh']],['Bock','m','AK 2',['bock','rehbock']],['Ricke','w','AK 2',['ricke','geiß']]]},
+Schwarzwild:{k:['sau','sauen','schwarzwild','wildschwein','schwein'],b:[['Frischlingskeiler','m','Frischling',['frischlingskeiler']],['Frischlingsbache','w','Frischling',['frischlingsbache']],['Frischling','?','Frischling',['frischling']],['Überläuferkeiler','m','Überläufer',['überläuferkeiler']],['Überläuferbache','w','Überläufer',['überläuferbache']],['Überläufer','?','Überläufer',['überläufer']],['Keiler','m','Keiler',['keiler']],['Bache','w','Bache',['bache']]]},
+Damwild:{k:['damwild','dam','damhirsch'],b:[['Hirschkalb','m','Kalb',['hirschkalb']],['Wildkalb','w','Kalb',['wildkalb']],['Schmalspießer','m','AK 1',['schmalspießer','spießer']],['Schmaltier','w','AK 1',['schmaltier']],['Hirsch','m','AK 2+',['hirsch','schaufler']],['Alttier','w','AK 2+',['alttier']]]},
+Rotwild:{k:['rotwild','rothirsch'],b:[['Hirschkalb','m','Kalb',['hirschkalb']],['Wildkalb','w','Kalb',['wildkalb']],['Schmalspießer','m','AK 1',['schmalspießer','spießer']],['Schmaltier','w','AK 1',['schmaltier']],['Hirsch','m','AK 2+',['hirsch']],['Alttier','w','AK 2+',['alttier']]]},
+Fuchs:{k:['fuchs','füchse'],b:[['Rüde','m','',['rüde']],['Fähe','w','',['fähe']],['Jungfuchs','?','Jung',['jungfuchs','welpe']]]},
+Dachs:{k:['dachs'],b:[['Rüde','m','',['rüde']],['Fähe','w','',['fähe']]]},
+Waschbär:{k:['waschbär'],b:[['Rüde','m','',['rüde']],['Fähe','w','',['fähe']]]},
+Marderhund:{k:['marderhund'],b:[['Rüde','m','',['rüde']],['Fähe','w','',['fähe']]]},
+Steinmarder:{k:['steinmarder','marder'],b:[['Rüde','m','',['rüde']],['Fähe','w','',['fähe']]]},
+Nutria:{k:['nutria'],b:[['Nutria','?','',[]]]},
+Feldhase:{k:['hase','feldhase'],b:[['Rammler','m','',['rammler']],['Häsin','w','',['häsin']]]},
+Wildkaninchen:{k:['kaninchen','karnickel'],b:[['Kaninchen','?','',[]]]},
+Fasan:{k:['fasan'],b:[['Hahn','m','',['hahn']],['Henne','w','',['henne']]]},
+Stockente:{k:['stockente','ente','enten'],b:[['Erpel','m','',['erpel']],['Ente','w','',[]]]},
+Graugans:{k:['graugans'],b:[['Graugans','?','',[]]]},
+Kanadagans:{k:['kanadagans'],b:[['Kanadagans','?','',[]]]},
+Nilgans:{k:['nilgans'],b:[['Nilgans','?','',[]]]},
+Ringeltaube:{k:['ringeltaube','taube'],b:[['Ringeltaube','?','',[]]]},
+Rabenkrähe:{k:['rabenkrähe','krähe'],b:[['Rabenkrähe','?','',[]]]}
+};
+const SEK=['N','NO','O','SO','S','SW','W','NW'];
+const KEY='revierapp.v1';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const pad=n=>String(n).padStart(2,'0');
+const localISO=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'T'+pad(d.getHours())+':'+pad(d.getMinutes());
+const fmt=s=>{if(!s)return'';const d=new Date(s);return pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())};
+const jj=s=>{const d=new Date(s),y=d.getFullYear();return d.getMonth()>=3?y+'/'+String(y+1).slice(2):(y-1)+'/'+String(y).slice(2)};
+const jjStart=j=>parseInt(j);
+const sektor=deg=>SEK[Math.round(((deg%360)+360)%360/45)%8];
+const dist=(a,b)=>{const R=6371e3,r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r;const x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+
+/* ---------- Speicher ---------- */
+let D;
+function beispiel(){
+  const r='rev1',now=new Date();
+  const E=[['Kanzel Eichenkamp','kanzel',53.6125,10.1810,'Nord',['W','SW','NW']],['Kanzel Senke','kanzel',53.6060,10.1985,'Süd',['O','NO','SO']],['Leiter Knick','leiter',53.6150,10.1950,'Nord',['S','SW']],['Hochsitz Tunneltal','hochsitz',53.6180,10.1780,'Tunneltal',['O','SO']],['Drückjagdbock 1','bock',53.6020,10.1860,'Süd',[]],['Drückjagdbock 2','bock',53.6040,10.2050,'Süd',[]],['Kirrung Erlen','kirrung',53.6090,10.1760,'Tunneltal',[]],['Luderplatz','luder',53.5990,10.2000,'Süd',[]],['Wildacker Süd','wildacker',53.6010,10.1930,'Süd',[]],['Salzlecke Kamp','salz',53.6130,10.1880,'Nord',[]]];
+  const einr=E.map((e,i)=>({id:'e'+i,revierId:r,name:e[0],typ:e[1],lat:e[2],lng:e[3],teil:e[4],wind:e[5],notiz:'',by:'Beispiel',at:now.toISOString()}));
+  let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+  const pool=[['Rehwild','Bock'],['Rehwild','Ricke'],['Rehwild','Jährling'],['Rehwild','Bockkitz'],['Rehwild','Rickenkitz'],['Schwarzwild','Frischlingskeiler'],['Schwarzwild','Frischlingsbache'],['Schwarzwild','Überläuferbache'],['Fuchs','Rüde'],['Fuchs','Fähe'],['Damwild','Schmaltier'],['Kanadagans','Kanadagans']];
+  const jag=['Torben','Mitjäger A','Mitjäger B'];
+  const st=[];const y0=now.getMonth()>=3?now.getFullYear():now.getFullYear()-1;
+  for(let i=0;i<46;i++){
+    const e=einr[Math.floor(rnd()*6)],p=pool[Math.floor(rnd()*pool.length)];
+    const y=y0-Math.floor(rnd()*5),m=Math.floor(rnd()*12);const yr=m<3?y+1:y;
+    const d=new Date(yr,m,1+Math.floor(rnd()*27),rnd()<.5?6:20,Math.floor(rnd()*59));
+    if(d>now)continue;
+    const b=WILD[p[0]].b.find(x=>x[0]===p[1]);
+    st.push({id:'s'+i,revierId:r,einrId:e.id,teil:e.teil,datum:localISO(d),wildart:p[0],bez:p[1],gs:b[1],ak:b[2],gewicht:'',erleger:jag[Math.floor(rnd()*3)],notiz:'Beispieldaten',by:'Beispiel',at:d.toISOString()});
+  }
+  return{v:1,user:'',reviere:[{id:r,name:'Höltigbaum',center:[53.6085,10.1900],zoom:15,teile:['Nord','Süd','Tunneltal'],grenze:[[53.6195,10.1715],[53.6210,10.2030],[53.6035,10.2135],[53.5965,10.1930],[53.6005,10.1700]],adminPw:'revier',soll:{Rehwild:12,Schwarzwild:20,Damwild:3}}],cur:r,einr,strecke:st,arbeiten:[{id:'a1',einrId:'e2',text:'Sprosse 4 morsch, austauschen',by:'Mitjäger A',at:now.toISOString(),doneBy:'',doneAt:''}],belegung:[],marker:[]};
+}
+function load(){try{const s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return beispiel()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast('Speichern nicht möglich')}}
+D=load();
+const rev=()=>D.reviere.find(r=>r.id===D.cur)||D.reviere[0];
+const einrOf=()=>D.einr.filter(e=>e.revierId===rev().id);
+const stOf=()=>D.strecke.filter(s=>s.revierId===rev().id);
+let adminOk=false;
+
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+
+/* ---------- Karte ---------- */
+const map=L.map('map',{zoomControl:false,attributionControl:true}).setView(rev().center,rev().zoom);
+const osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Luftbild © Esri'});
+let satOn=true;sat.addTo(map);
+$('#fLayer').onclick=()=>{satOn=!satOn;if(satOn){map.removeLayer(osm);sat.addTo(map)}else{map.removeLayer(sat);osm.addTo(map)}toast(satOn?'Luftbild':'Karte')};
+const lay=L.layerGroup().addTo(map);let grenzeL=null;
+
+function windOk(e){if(!W||!e.wind||!e.wind.length)return'';return e.wind.includes(sektor(W.dir))?'wg':'wb'}
+function belegt(e){const n=Date.now();return D.belegung.find(b=>b.einrId===e.id&&new Date(b.bis).getTime()>n)}
+function draw(){
+  lay.clearLayers();
+  if(grenzeL)map.removeLayer(grenzeL);
+  const g=rev().grenze;if(g&&g.length>2)grenzeL=L.polygon(g,{color:'#ff7a1a',weight:3,fill:true,fillOpacity:.04,dashArray:'8 6'}).addTo(map);
+  for(const e of einrOf()){
+    const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
+    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
+    L.marker([e.lat,e.lng],{icon:ic,title:e.name}).addTo(lay).on('click',()=>openEinr(e.id)).bindTooltip(esc(e.name),{direction:'top',offset:[0,-16]});
+  }
+  for(const m of D.marker.filter(m=>m.revierId===rev().id)){
+    const t=MK[m.typ];
+    const ic=L.divIcon({className:'',iconSize:[26,26],iconAnchor:[13,13],html:'<div class="mk" style="background:'+t.c+'">'+t.s+'</div>'});
+    L.marker([m.lat,m.lng],{icon:ic}).addTo(lay).on('click',()=>openMarker(m.id));
+    if(m.typ==='anschuss'&&m.flucht!==''&&m.flucht!=null){const d=+m.flucht*Math.PI/180,l=0.0012;L.polyline([[m.lat,m.lng],[m.lat+l*Math.cos(d),m.lng+l*Math.sin(d)/Math.cos(m.lat*Math.PI/180)]],{color:'#d23b2e',weight:3,dashArray:'4 4'}).addTo(lay)}
+  }
+  $('#title').textContent=rev().name;
+  $('#revSel').innerHTML=D.reviere.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===D.cur?' selected':'')+'>'+esc(r.name)+'</option>').join('');
+  $('#revSel').classList.toggle('hidden',D.reviere.length<2);
+  $('#userBtn').textContent=D.user||'Name?';
+}
+$('#revSel').onchange=e=>{D.cur=e.target.value;save();map.setView(rev().center,rev().zoom);draw();loadWind();sun()};
+
+/* ---------- GPS ---------- */
+let me=null,meL=null,acc=null,follow=false,watch=null;
+$('#fGps').onclick=()=>{
+  if(!navigator.geolocation){toast('GPS nicht verfügbar');return}
+  if(me){map.setView([me.lat,me.lng],Math.max(map.getZoom(),16))}
+  if(watch!==null){follow=!follow;$('#fGps').classList.toggle('on',follow);toast(follow?'Karte folgt dir':'Folgen aus');return}
+  follow=true;$('#fGps').classList.add('on');
+  watch=navigator.geolocation.watchPosition(p=>{
+    me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};
+    const ll=[me.lat,me.lng];
+    if(!meL){meL=L.marker(ll,{icon:L.divIcon({className:'',iconSize:[18,18],iconAnchor:[9,9],html:'<div class="me"></div>'}),zIndexOffset:1000}).addTo(map);acc=L.circle(ll,{radius:me.acc,weight:1,color:'#1f6feb',fillOpacity:.08}).addTo(map);map.setView(ll,16)}
+    else{meL.setLatLng(ll);acc.setLatLng(ll).setRadius(me.acc);if(follow)map.panTo(ll)}
+  },err=>toast('Standort nicht freigegeben ('+err.message+')'),{enableHighAccuracy:true,maximumAge:5000});
+};
+map.on('dragstart',()=>{if(follow){follow=false;$('#fGps').classList.remove('on')}});
+
+/* ---------- Wind ---------- */
+let W=null;
+(function(){let h='';for(let i=0;i<16;i++){const a=i*22.5*Math.PI/180,r1=i%2?40:37;h+='<line x1="'+(Math.sin(a)*r1)+'" y1="'+(-Math.cos(a)*r1)+'" x2="'+(Math.sin(a)*45)+'" y2="'+(-Math.cos(a)*45)+'" stroke="#1d3527" stroke-width="'+(i%4?1:2)+'"/>'}$('#ticks').innerHTML=h})();
+async function loadWind(){
+  const c=me?[me.lat,me.lng]:rev().center;
+  $('#windS').textContent='lade …';
+  try{
+    const u='https://api.open-meteo.com/v1/forecast?latitude='+c[0].toFixed(4)+'&longitude='+c[1].toFixed(4)+'&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m&wind_speed_unit=kmh&timezone=Europe%2FBerlin';
+    const r=await fetch(u);const j=await r.json();const x=j.current;
+    W={dir:x.wind_direction_10m,spd:x.wind_speed_10m,gust:x.wind_gusts_10m,temp:x.temperature_2m,t:new Date()};
+    $('#arrow').setAttribute('transform','rotate('+((W.dir+180)%360)+')');
+    $('#windV').textContent='aus '+sektor(W.dir)+' · '+Math.round(W.spd)+' km/h';
+    $('#windS').textContent='Böen '+Math.round(W.gust)+' · '+Math.round(W.temp)+' °C · '+pad(W.t.getHours())+':'+pad(W.t.getMinutes());
+    draw();
+  }catch(e){$('#windV').textContent='Wind offline';$('#windS').textContent='tippen zum Laden'}
+}
+$('#wind').onclick=loadWind;$('#wind').onkeydown=e=>{if(e.key==='Enter')loadWind()};
+setInterval(loadWind,10*60*1000);
+
+/* ---------- Sonne & Mond ---------- */
+function hm(d){return d&&!isNaN(d)?pad(d.getHours())+':'+pad(d.getMinutes()):'–'}
+function sun(){
+  if(!window.SunCalc){$('#sun').classList.add('hidden');return}
+  const c=rev().center,n=new Date(),s=SunCalc.getTimes(n,c[0],c[1]),m=SunCalc.getMoonIllumination(n),mt=SunCalc.getMoonTimes(n,c[0],c[1]);
+  const p=m.phase,ph=p<.03||p>.97?'Neumond':p<.22?'zunehm. Sichel':p<.28?'erstes Viertel':p<.47?'zunehmend':p<.53?'Vollmond':p<.72?'abnehmend':p<.78?'letztes Viertel':'abnehm. Sichel';
+  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set);
+}
+
+/* ---------- Bottom-Sheet ---------- */
+function sheet(title,html,after){$('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;$('#sheet').classList.add('open');$('#veil').classList.remove('hidden');$('#sheetBody').scrollTop=0;if(after)after()}
+function close(){$('#sheet').classList.remove('open');$('#veil').classList.add('hidden');stopRec()}
+$('#sheetClose').onclick=close;$('#veil').onclick=close;
+function ask(title,text,fields,ok){
+  sheet(title,'<p>'+text+'</p>'+fields.map((f,i)=>'<label for="q'+i+'">'+esc(f.l)+'</label><input id="q'+i+'" type="'+(f.t||'text')+'" value="'+esc(f.v||'')+'">').join('')+'<div class="row" style="margin-top:14px"><button class="sec" id="qNo">Abbrechen</button><button id="qOk">OK</button></div>',()=>{
+    $('#qNo').onclick=close;$('#qOk').onclick=()=>{const v=fields.map((f,i)=>$('#q'+i).value.trim());ok(v)};
+    const f0=$('#q0');if(f0)f0.focus();
+  });
+}
+function needUser(cb){if(D.user)return cb();ask('Wer bist du?','Dein Name wird bei jedem Eintrag gespeichert, damit nachvollziehbar ist, wer was eingetragen hat.',[{l:'Name'}],v=>{if(!v[0])return;D.user=v[0];save();draw();close();cb()})}
+function needAdmin(cb){if(adminOk)return cb();ask('Verantwortlichen-Passwort','Einrichtungen anlegen, verschieben und löschen sowie Grenzen ändern ist geschützt. (Im Prototyp lautet es: revier)',[{l:'Passwort',t:'password'}],v=>{if(v[0]===rev().adminPw){adminOk=true;close();cb()}else toast('Passwort falsch')})}
+$('#userBtn').onclick=()=>ask('Dein Name','Unter diesem Namen werden deine Einträge gespeichert.',[{l:'Name',v:D.user}],v=>{if(v[0]){D.user=v[0];save();draw()}close()});
+
+/* ---------- Einrichtung ---------- */
+function streckeTabelle(list){
+  if(!list.length)return'<p class="mut">Noch keine Strecke.</p>';
+  const by={};list.forEach(s=>{(by[jj(s.datum)]=by[jj(s.datum)]||[]).push(s)});
+  return Object.keys(by).sort().reverse().slice(0,5).map(j=>{
+    const cnt={};by[j].forEach(s=>{const k=s.wildart+' – '+s.bez;cnt[k]=(cnt[k]||0)+1});
+    return'<div class="card"><b>Jagdjahr '+j+'</b> <span class="mut">('+by[j].length+' Stück)</span><div>'+Object.entries(cnt).map(([k,n])=>'<span class="tag">'+n+'× '+esc(k)+'</span>').join('')+'</div></div>';
+  }).join('');
+}
+function openEinr(id){
+  const e=D.einr.find(x=>x.id===id);if(!e)return;const t=TYPEN[e.typ]||{n:e.typ};
+  const b=belegt(e),arb=D.arbeiten.filter(a=>a.einrId===id),st=D.strecke.filter(s=>s.einrId===id);
+  const wok=windOk(e);
+  sheet(t.n,
+  '<h2>'+esc(e.name)+'</h2><div class="mut">'+esc(e.teil||'')+' · angelegt von '+esc(e.by)+'</div>'+
+  (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
+  (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.user)+'</b> bis '+fmt(b.bis).slice(-5)+(b.user===D.user?' <button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
+  '<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>'+
+  '<h3>Notizen</h3><textarea id="eNotiz" placeholder="z. B. Schussfeld, Zugang, Besonderheiten">'+esc(e.notiz)+'</textarea>'+
+  '<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st)+
+  '<h3>Arbeiten</h3><div id="eArb">'+arbHtml(arb)+'</div><div class="row"><input id="aNew" placeholder="z. B. Leiter morsch"><button id="aAdd" style="flex:0 0 auto">+</button></div>'+
+  '<h3>Navigation</h3><p><a href="https://www.google.com/maps/dir/?api=1&destination='+e.lat+','+e.lng+'">In Google Maps öffnen</a> · <a href="https://maps.apple.com/?daddr='+e.lat+','+e.lng+'">Apple Karten</a><br><span class="mut">'+e.lat.toFixed(5)+', '+e.lng.toFixed(5)+'</span></p>'+
+  '<div class="row" style="margin-top:16px"><button id="eSave">Speichern</button><button class="acc" id="eShot">Abschuss hier</button></div>'+
+  '<h3>Verwaltung</h3><div class="row"><button class="sec" id="eEdit">Name/Typ ändern</button><button class="sec" id="eMove">Verschieben</button><button class="warn" id="eDel">Löschen</button></div>',
+  ()=>{
+    const sv=()=>{e.wind=[...document.querySelectorAll('.winds input:checked')].map(i=>i.value);e.notiz=$('#eNotiz').value;save();draw()};
+    $('#eSave').onclick=()=>{sv();toast('Gespeichert');close()};
+    document.querySelectorAll('.winds input').forEach(i=>i.onchange=sv);
+    $('#eShot').onclick=()=>{sv();erfassen({einrId:e.id})};
+    $('#aAdd').onclick=()=>needUser(()=>{const v=$('#aNew').value.trim();if(!v)return;D.arbeiten.push({id:uid(),einrId:id,text:v,by:D.user,at:new Date().toISOString(),doneBy:'',doneAt:''});save();openEinr(id)});
+    bindArb(()=>openEinr(id));
+    if($('#bSet'))$('#bSet').onclick=()=>needUser(()=>{const [h,m]=$('#bBis').value.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<new Date())d.setDate(d.getDate()+1);D.belegung.push({id:uid(),einrId:id,user:D.user,bis:d.toISOString(),at:new Date().toISOString()});save();draw();openEinr(id);toast('Für alle als belegt markiert')});
+    if($('#bFree'))$('#bFree').onclick=()=>{D.belegung=D.belegung.filter(x=>x!==b);save();draw();openEinr(id)};
+    $('#eDel').onclick=()=>needAdmin(()=>sheet('Löschen?','<p>„'+esc(e.name)+'“ wirklich löschen? Die Strecke bleibt erhalten.</p><div class="row"><button class="sec" id="dNo">Abbrechen</button><button class="warn" id="dYes">Löschen</button></div>',()=>{$('#dNo').onclick=()=>openEinr(id);$('#dYes').onclick=()=>{D.einr=D.einr.filter(x=>x.id!==id);save();draw();close();toast('Gelöscht')}}));
+    $('#eMove').onclick=()=>needAdmin(()=>{close();map.setView([e.lat,e.lng]);place('Einrichtung an neue Stelle schieben',c=>{e.lat=c.lat;e.lng=c.lng;save();draw();toast('Verschoben')})});
+    $('#eEdit').onclick=()=>needAdmin(()=>einrForm(e));
+  });
+}
+function arbHtml(list){return list.length?list.map(a=>'<div class="card chk"><input type="checkbox" data-a="'+esc(a.id)+'"'+(a.doneAt?' checked':'')+' aria-label="erledigt"><div><span class="'+(a.doneAt?'done':'')+'">'+esc(a.text)+'</span><div class="mut">'+esc(a.by)+', '+fmt(a.at)+(a.doneAt?' · erledigt von '+esc(a.doneBy)+', '+fmt(a.doneAt):'')+'</div></div></div>').join(''):'<p class="mut">Keine offenen Arbeiten.</p>'}
+function bindArb(re){document.querySelectorAll('[data-a]').forEach(c=>c.onchange=()=>needUser(()=>{const a=D.arbeiten.find(x=>x.id===c.dataset.a);if(c.checked){a.doneBy=D.user;a.doneAt=new Date().toISOString()}else{a.doneBy='';a.doneAt=''}save();re()}))}
+function einrForm(e,pos){
+  const neu=!e;e=e||{name:'',typ:'kanzel',teil:rev().teile[0]||''};
+  sheet(neu?'Neue Einrichtung':'Einrichtung ändern','<label>Name</label><input id="fN" value="'+esc(e.name)+'" placeholder="z. B. Kanzel Eichenkamp"><label>Typ</label><select id="fT">'+Object.entries(TYPEN).map(([k,t])=>'<option value="'+k+'"'+(k===e.typ?' selected':'')+'>'+t.n+'</option>').join('')+'</select><label>Revierteil</label><select id="fR">'+rev().teile.map(t=>'<option'+(t===e.teil?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class="row" style="margin-top:14px"><button class="sec" id="fNo">Abbrechen</button><button id="fOk">Speichern</button></div>',()=>{
+    $('#fNo').onclick=close;
+    $('#fOk').onclick=()=>needUser(()=>{const n=$('#fN').value.trim();if(!n){toast('Bitte Namen eingeben');return}
+      if(neu){D.einr.push({id:uid(),revierId:rev().id,name:n,typ:$('#fT').value,teil:$('#fR').value,lat:pos.lat,lng:pos.lng,wind:[],notiz:'',by:D.user,at:new Date().toISOString()})}
+      else{e.name=n;e.typ=$('#fT').value;e.teil=$('#fR').value}
+      save();draw();close();toast('Gespeichert')});
+  });
+}
+
+/* ---------- Setzen per Fadenkreuz ---------- */
+function place(text,cb){
+  $('#cross').classList.remove('hidden');const bar=$('#drawbar');bar.classList.remove('hidden');
+  bar.innerHTML='<div style="margin-bottom:8px">'+esc(text)+'. Karte unter das Fadenkreuz schieben.</div><div class="row"><button class="sec" id="pNo">Abbrechen</button><button id="pOk">Hier setzen</button></div>';
+  const end=()=>{$('#cross').classList.add('hidden');bar.classList.add('hidden')};
+  $('#pNo').onclick=end;$('#pOk').onclick=()=>{const c=map.getCenter();end();cb(c)};
+}
+$('#fAdd').onclick=()=>sheet('Auf der Karte setzen','<div class="list">'+
+  [['einr','Reviereinrichtung','Sitz, Kirrung, Wildacker … (Passwort)'],['sichtung','Sichtung','Wild beobachtet, ohne Abschuss'],['anschuss','Anschuss','Für die Nachsuche markieren'],['schaden','Wildschaden','Schaden auf Fläche festhalten'],['grenze','Reviergrenze zeichnen','Punkt für Punkt (Passwort)']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-o="'+o[0]+'"><b>'+o[1]+'</b><div class="mut">'+o[2]+'</div></button>').join('')+'</div>',()=>{
+  document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const o=b.dataset.o;close();
+    if(o==='einr')needAdmin(()=>place('Neue Einrichtung',c=>einrForm(null,c)));
+    else if(o==='grenze')needAdmin(grenzeZeichnen);
+    else place(MK[o].n+' setzen',c=>markerForm(o,c));
+  });
+});
+
+/* ---------- Sichtung / Anschuss / Schaden ---------- */
+function markerForm(typ,c,m){
+  const neu=!m;m=m||{text:'',flucht:'',anzahl:''};
+  sheet(MK[typ].n,'<h2>'+MK[typ].n+'</h2>'+
+  (typ==='sichtung'?'<label>Wildart</label><select id="mW">'+Object.keys(WILD).map(w=>'<option'+(w===m.wild?' selected':'')+'>'+w+'</option>').join('')+'</select><label>Anzahl</label><input id="mA" type="number" inputmode="numeric" value="'+esc(m.anzahl)+'">':'')+
+  (typ==='anschuss'?'<label>Fluchtrichtung</label><select id="mF"><option value="">unbekannt</option>'+SEK.map((s,i)=>'<option value="'+(i*45)+'"'+(String(m.flucht)===String(i*45)?' selected':'')+'>nach '+s+'</option>').join('')+'</select><label>Wildart</label><select id="mW">'+Object.keys(WILD).map(w=>'<option'+(w===m.wild?' selected':'')+'>'+w+'</option>').join('')+'</select>':'')+
+  '<label>Notiz</label><textarea id="mT" placeholder="'+(typ==='anschuss'?'Schweiß, Haare, Zeichnen …':typ==='schaden'?'Fläche, Kultur, Umfang …':'Uhrzeit, Verhalten …')+'">'+esc(m.text)+'</textarea>'+
+  (typ==='anschuss'?'<p class="mut">Tipp: Nach dem Speichern kannst du die Koordinaten an den Nachsuchenführer weitergeben.</p>':'')+
+  '<div class="row" style="margin-top:14px">'+(neu?'':'<button class="warn" id="mD">Löschen</button>')+'<button id="mOk">Speichern</button></div>',()=>{
+    $('#mOk').onclick=()=>needUser(()=>{
+      const o=neu?{id:uid(),revierId:rev().id,typ,lat:c.lat,lng:c.lng,by:D.user,at:new Date().toISOString()}:m;
+      o.text=$('#mT').value;if($('#mW'))o.wild=$('#mW').value;if($('#mA'))o.anzahl=$('#mA').value;if($('#mF'))o.flucht=$('#mF').value;
+      if(neu)D.marker.push(o);save();draw();neu&&typ==='anschuss'?openMarker(o.id):close();toast('Gespeichert')});
+    if($('#mD'))$('#mD').onclick=()=>{D.marker=D.marker.filter(x=>x.id!==m.id);save();draw();close()};
+  });
+}
+function openMarker(id){
+  const m=D.marker.find(x=>x.id===id);if(!m)return;const t=MK[m.typ];
+  const k=m.lat.toFixed(6)+', '+m.lng.toFixed(6);
+  sheet(t.n,'<h2>'+t.n+(m.wild?' – '+esc(m.wild):'')+'</h2><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div>'+(m.anzahl?'<p>Anzahl: '+esc(m.anzahl)+'</p>':'')+(m.flucht!==''&&m.flucht!=null&&m.typ==='anschuss'?'<p>Fluchtrichtung: nach '+SEK[m.flucht/45]+'</p>':'')+'<p>'+esc(m.text)+'</p>'+
+  '<div class="card"><b>Koordinaten</b><div>'+k+'</div><p><a href="https://www.google.com/maps/search/?api=1&query='+m.lat+','+m.lng+'">In Google Maps öffnen</a></p><button class="sec" id="mCopy" style="width:100%">Text für Nachsuchenführer kopieren</button></div>'+
+  '<div class="row"><button class="sec" id="mEd">Bearbeiten</button></div>',()=>{
+    $('#mCopy').onclick=async()=>{const txt=t.n+(m.wild?' '+m.wild:'')+', '+fmt(m.at)+'\nKoordinaten: '+k+'\nhttps://www.google.com/maps/search/?api=1&query='+m.lat+','+m.lng+(m.text?'\n'+m.text:'');try{await navigator.clipboard.writeText(txt);toast('Kopiert – jetzt per WhatsApp/SMS senden')}catch(e){toast('Kopieren nicht möglich')}};
+    $('#mEd').onclick=()=>markerForm(m.typ,null,m);
+  });
+}
+
+/* ---------- Grenze zeichnen ---------- */
+function grenzeZeichnen(){
+  const pts=[];let pl=L.polyline([],{color:'#ff7a1a',weight:3}).addTo(map);
+  const bar=$('#drawbar');bar.classList.remove('hidden');
+  const upd=()=>{pl.setLatLngs(pts);bar.innerHTML='<div style="margin-bottom:8px">Grenze: auf die Karte tippen, Punkt für Punkt. <b>'+pts.length+' Punkte</b></div><div class="row"><button class="sec" id="gNo">Abbrechen</button><button class="sec" id="gUndo">Zurück</button><button id="gOk">Fertig</button></div>';
+    $('#gNo').onclick=end;$('#gUndo').onclick=()=>{pts.pop();upd()};$('#gOk').onclick=()=>{if(pts.length<3){toast('Mindestens 3 Punkte');return}rev().grenze=pts.map(p=>[+p.lat.toFixed(6),+p.lng.toFixed(6)]);save();end();draw();toast('Grenze gespeichert')}};
+  const clk=e=>{pts.push(e.latlng);upd()};
+  const end=()=>{map.off('click',clk);map.removeLayer(pl);bar.classList.add('hidden')};
+  map.on('click',clk);upd();
+}
+
+/* ---------- Abschuss erfassen (Sprache) ---------- */
+let rec=null;
+function stopRec(){if(rec){try{rec.stop()}catch(e){}rec=null}}
+function parse(text){
+  const t=' '+text.toLowerCase().replace(/[.,;:!?]/g,' ')+' ',r={};
+  // Einrichtung
+  let best=null,bs=0;
+  for(const e of einrOf()){const n=e.name.toLowerCase();let s=t.includes(n)?10:0;
+    n.split(/\s+/).filter(w=>w.length>2&&!rev().teile.some(x=>x.toLowerCase()===w)).forEach(w=>{if(t.includes(w))s+=TYPEN[e.typ]&&w===TYPEN[e.typ].n.toLowerCase()?0.5:(/^\d+$/.test(w)?1.5:2)});
+    if(s>bs){bs=s;best=e}}
+  if(best&&bs>=2)r.einrId=best.id;
+  for(const tl of rev().teile)if(t.includes(tl.toLowerCase()))r.teil=tl;
+  // Wildart
+  let wa=null;
+  for(const [w,o] of Object.entries(WILD))if(o.k.some(k=>new RegExp('\\b'+k+'\\b','i').test(t)||t.includes(' '+k+' '))){wa=w;break}
+  let bez=null,bl=0;
+  const tryW=w=>{for(const b of WILD[w].b)for(const k of b[3])if(t.includes(k)&&k.length>bl){bl=k.length;bez=b;wa=wa||w;if(!wa)wa=w}};
+  if(wa)tryW(wa);else for(const w of Object.keys(WILD)){const before=bl;tryW(w);if(bl>before&&!wa)wa=w}
+  if(bez&&!wa)wa=Object.keys(WILD).find(w=>WILD[w].b.includes(bez));
+  if(wa){r.wildart=wa;if(!bez&&WILD[wa].b.length===1)bez=WILD[wa].b[0]}
+  if(bez){r.bez=bez[0];r.gs=bez[1];r.ak=bez[2]}
+  if(/männlich/.test(t))r.gs='m';if(/weiblich/.test(t))r.gs='w';
+  const g=t.match(/(\d+(?:[.,]\d+)?)\s*(kilo|kg)/);if(g)r.gewicht=g[1].replace(',','.');
+  const a=t.match(/(\d+)\s*(jährig|jahre|jahr)/);if(a)r.notiz=(a[1]+' Jahre alt');
+  return r;
+}
+function erfassen(pre){
+  needUser(()=>{
+  pre=pre||{};
+  if(!pre.einrId&&me){let bd=300,bb=null;for(const e of einrOf()){const d=dist([me.lat,me.lng],[e.lat,e.lng]);if(d<bd){bd=d;bb=e}}if(bb)pre.einrId=bb.id}
+  const hasSR=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
+  sheet('Abschuss erfassen',
+  '<h2>Abschuss erfassen</h2><p class="mut">Sag z. B.: „Kanzel Senke, Rehwild, Jährling, 14 Kilo“ oder „Süd, Schwarzwild, Frischlingsbache“.</p>'+
+  '<div class="speak" id="say" contenteditable="true" aria-label="Erkannter Text"></div>'+
+  '<div class="row" style="margin-top:8px"><button class="acc" id="micB">'+(hasSR?'🎤 Sprechen':'Diktieren über Tastatur')+'</button><button class="sec" id="parseB">Erkennen</button></div>'+
+  '<p class="mut" id="micHint">'+(hasSR?'':'Dieser Browser hat keine eingebaute Spracherkennung. Tippe ins Feld oben und nutze das Mikrofon der Tastatur.')+'</p>'+
+  '<h3>Prüfen & ergänzen</h3>'+
+  '<label>Datum / Uhrzeit</label><input id="xD" type="datetime-local" value="'+localISO(new Date())+'">'+
+  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+'</option>').join('')+'</select>'+
+  '<label>Revierteil</label><select id="xT">'+rev().teile.map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>'+
+  '<div class="grid2"><div><label>Wildart</label><select id="xW">'+Object.keys(WILD).map(w=>'<option>'+w+'</option>').join('')+'</select></div><div><label>Bezeichnung</label><select id="xB"></select></div></div>'+
+  '<div class="grid2"><div><label>Geschlecht</label><select id="xG"><option value="m">männlich</option><option value="w">weiblich</option><option value="?">unbekannt</option></select></div><div><label>Altersklasse</label><input id="xA"></div></div>'+
+  '<div class="grid2"><div><label>Gewicht aufgebrochen (kg)</label><input id="xKg" inputmode="decimal"></div><div><label>Erleger</label><input id="xEr" value="'+esc(D.user)+'"></div></div>'+
+  '<label>Bemerkung</label><textarea id="xN"></textarea>'+
+  '<div class="row" style="margin-top:14px"><button class="sec" id="xNo">Abbrechen</button><button id="xOk">Speichern</button></div>'+
+  '<p class="mut">Die passenden Formulare (Wildursprungsschein, Trichinen- oder ASP-Probe, Meldung) werden hier später automatisch ausgefüllt, sobald die Vorlagen geklärt sind.</p>',
+  ()=>{
+    const fillB=(sel)=>{const w=$('#xW').value;$('#xB').innerHTML=WILD[w].b.map(b=>'<option'+(b[0]===sel?' selected':'')+'>'+b[0]+'</option>').join('');syncB()};
+    const syncB=()=>{const b=WILD[$('#xW').value].b.find(x=>x[0]===$('#xB').value);if(b){if(b[1]!=='?')$('#xG').value=b[1];$('#xA').value=b[2]}};
+    $('#xW').onchange=()=>fillB();$('#xB').onchange=syncB;
+    $('#xE').onchange=()=>{const e=D.einr.find(x=>x.id===$('#xE').value);if(e&&e.teil)$('#xT').value=e.teil};
+    const apply=r=>{if(r.einrId){$('#xE').value=r.einrId;$('#xE').onchange()}if(r.teil)$('#xT').value=r.teil;if(r.wildart){$('#xW').value=r.wildart;fillB(r.bez)}if(r.gs)$('#xG').value=r.gs;if(r.ak)$('#xA').value=r.ak;if(r.gewicht)$('#xKg').value=r.gewicht;if(r.notiz)$('#xN').value=r.notiz};
+    fillB();apply(pre);
+    $('#parseB').onclick=()=>{const r=parse($('#say').textContent);apply(r);toast(Object.keys(r).length?'Erkannt – bitte prüfen':'Nichts erkannt')};
+    $('#micB').onclick=()=>{
+      const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$('#say').focus();return}
+      if(rec){stopRec();return}
+      rec=new SR();rec.lang='de-DE';rec.interimResults=true;rec.continuous=false;
+      $('#micB').classList.add('rec');$('#micB').textContent='● Hört zu … (tippen = Stopp)';
+      rec.onresult=ev=>{let s='';for(const x of ev.results)s+=x[0].transcript;$('#say').textContent=s};
+      rec.onerror=ev=>{toast('Spracherkennung: '+ev.error)};
+      rec.onend=()=>{rec=null;const b=$('#micB');if(b){b.classList.remove('rec');b.textContent='🎤 Sprechen'};const s=$('#say');if(s&&s.textContent.trim())$('#parseB').click()};
+      try{rec.start()}catch(e){toast('Mikrofon nicht verfügbar');rec=null}
+    };
+    $('#xNo').onclick=close;
+    $('#xOk').onclick=()=>{
+      const e=D.einr.find(x=>x.id===$('#xE').value);
+      const s={id:uid(),revierId:rev().id,einrId:$('#xE').value,teil:$('#xT').value,datum:$('#xD').value,wildart:$('#xW').value,bez:$('#xB').value,gs:$('#xG').value,ak:$('#xA').value,gewicht:$('#xKg').value,erleger:$('#xEr').value,notiz:$('#xN').value,lat:e?e.lat:(me?me.lat:null),lng:e?e.lng:(me?me.lng:null),by:D.user,at:new Date().toISOString()};
+      D.strecke.push(s);save();openStrecke(s.id);toast('Abschuss gespeichert – Waidmannsheil!');
+    };
+  });});
+}
+
+/* ---------- Streckenliste ---------- */
+let selJ=null,selW='';
+function jahre(){const s=new Set(stOf().map(x=>jj(x.datum)));s.add(jj(localISO(new Date())));return[...s].sort().reverse()}
+function liste(){
+  const js=jahre();selJ=selJ&&js.includes(selJ)?selJ:js[0];
+  const all=stOf().filter(s=>jj(s.datum)===selJ).sort((a,b)=>b.datum.localeCompare(a.datum));
+  const list=selW?all.filter(s=>s.wildart===selW):all;
+  const cnt={};all.forEach(s=>cnt[s.wildart]=(cnt[s.wildart]||0)+1);
+  const soll=rev().soll||{};
+  const ws=[...new Set([...Object.keys(cnt),...Object.keys(soll)])];
+  sheet('Streckenliste','<h2>Strecke '+selJ+'</h2><div class="mut">1.4.'+jjStart(selJ)+' – 31.3.'+(jjStart(selJ)+1)+' · '+esc(rev().name)+' · '+all.length+' Stück</div>'+
+  '<div class="grid2" style="margin-top:10px"><select id="lJ" aria-label="Jagdjahr">'+js.map(j=>'<option'+(j===selJ?' selected':'')+'>'+j+'</option>').join('')+'</select><select id="lW" aria-label="Wildart"><option value="">Alle Wildarten</option>'+Object.keys(cnt).map(w=>'<option'+(w===selW?' selected':'')+'>'+w+'</option>').join('')+'</select></div>'+
+  '<h3>Abschussplan Soll / Ist</h3>'+ws.map(w=>{const i=cnt[w]||0,so=soll[w];return'<div style="margin:6px 0"><div class="row" style="justify-content:space-between"><b style="flex:1">'+esc(w)+'</b><span style="flex:0 0 auto">'+i+(so?' / '+so:'')+'</span></div>'+(so?'<div class="bar"><i style="width:'+Math.min(100,i/so*100)+'%;background:'+(i>so?'var(--bad)':'var(--g)')+'"></i></div>':'')+'</div>'}).join('')+
+  '<div class="row" style="margin-top:12px"><button class="sec" id="lCsv">Excel (CSV)</button><button class="sec" id="lPr">Drucken / PDF</button></div>'+
+  '<h3>Einträge</h3><div class="list">'+(list.length?list.map(s=>{const e=D.einr.find(x=>x.id===s.einrId);return'<button class="sec card" style="width:100%;text-align:left;display:block" data-s="'+esc(s.id)+'"><b>'+esc(s.wildart)+' – '+esc(s.bez)+'</b> <span class="mut">'+(s.gs==='m'?'♂':s.gs==='w'?'♀':'')+' '+esc(s.ak)+'</span><div class="mut">'+fmt(s.datum)+' · '+esc(e?e.name:'–')+' · '+esc(s.teil)+' · '+esc(s.erleger)+'</div></button>'}).join(''):'<p class="mut">Noch keine Einträge in diesem Jagdjahr.</p>')+'</div>'+
+  (stOf().some(s=>s.by==='Beispiel')?'<p class="mut">Enthält Beispieldaten – unter „Mehr“ löschbar.</p>':''),()=>{
+    $('#lJ').onchange=e=>{selJ=e.target.value;liste()};$('#lW').onchange=e=>{selW=e.target.value;liste()};
+    document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>openStrecke(b.dataset.s));
+    $('#lCsv').onclick=()=>csv(all);$('#lPr').onclick=()=>druck(all);
+  });
+}
+const COLS=[['Datum',s=>fmt(s.datum)],['Revierteil',s=>s.teil],['Einrichtung',s=>{const e=D.einr.find(x=>x.id===s.einrId);return e?e.name:''}],['Wildart',s=>s.wildart],['Bezeichnung',s=>s.bez],['Geschlecht',s=>s.gs],['Altersklasse',s=>s.ak],['Gewicht kg',s=>s.gewicht],['Erleger',s=>s.erleger],['Bemerkung',s=>s.notiz],['Eingetragen von',s=>s.by]];
+function csv(list){
+  const rows=[COLS.map(c=>c[0])].concat(list.map(s=>COLS.map(c=>c[1](s)??'')));
+  const txt='﻿'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'}));a.download='Strecke_'+esc(rev().name)+'_'+selJ.replace('/','-')+'.csv';document.body.appendChild(a);a.click();a.remove();
+}
+function druck(list,titel){
+  $('#print').innerHTML='<h2>'+esc(titel||('Streckenliste '+rev().name+' – Jagdjahr '+selJ))+'</h2><p>Erstellt '+fmt(localISO(new Date()))+' · '+list.length+' Stück</p><table><thead><tr>'+COLS.map(c=>'<th>'+c[0]+'</th>').join('')+'</tr></thead><tbody>'+list.map(s=>'<tr>'+COLS.map(c=>'<td>'+esc(c[1](s))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+  try{window.print()}catch(e){toast('Drucken nicht möglich')}
+}
+function openStrecke(id){
+  const s=D.strecke.find(x=>x.id===id);if(!s)return;const e=D.einr.find(x=>x.id===s.einrId);
+  sheet('Abschuss','<h2>'+esc(s.wildart)+' – '+esc(s.bez)+'</h2><div class="mut">Jagdjahr '+jj(s.datum)+'</div><div class="card"><table><tbody>'+COLS.map(c=>'<tr><th>'+c[0]+'</th><td>'+esc(c[1](s))+'</td></tr>').join('')+'</tbody></table></div>'+
+  '<div class="row"><button id="oPr">Abschussblatt drucken</button>'+(s.by===D.user||adminOk?'<button class="warn" id="oDel">Löschen</button>':'')+'</div><button class="sec" id="oBack" style="width:100%;margin-top:8px">Zur Streckenliste</button>',()=>{
+    $('#oPr').onclick=()=>druck([s],'Abschussblatt '+s.wildart+' – '+s.bez);
+    $('#oBack').onclick=()=>{selJ=jj(s.datum);liste()};
+    if($('#oDel'))$('#oDel').onclick=()=>{D.strecke=D.strecke.filter(x=>x.id!==id);save();liste();toast('Gelöscht')};
+  });
+}
+
+/* ---------- Arbeiten ---------- */
+function arbeiten(){
+  const ids=new Set(einrOf().map(e=>e.id));
+  const list=D.arbeiten.filter(a=>ids.has(a.einrId)).sort((a,b)=>(!!a.doneAt-!!b.doneAt)||b.at.localeCompare(a.at));
+  sheet('Arbeiten','<h2>Arbeiten an Einrichtungen</h2><p class="mut">Jeder kann eintragen und abhaken. Neue Arbeit: Einrichtung auf der Karte antippen.</p>'+
+  list.map(a=>{const e=D.einr.find(x=>x.id===a.einrId);return'<div class="mut" style="margin-top:10px">'+esc(e?e.name:'')+'</div>'+arbHtml([a])}).join('')+(list.length?'':'<p>Keine Arbeiten eingetragen.</p>'),()=>bindArb(arbeiten));
+}
+
+/* ---------- Mehr ---------- */
+function mehr(){
+  const r=rev();
+  const mk=D.marker.filter(m=>m.revierId===r.id).sort((a,b)=>b.at.localeCompare(a.at));
+  sheet('Mehr','<h2>'+esc(r.name)+'</h2>'+
+  '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,20).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+MK[m.typ].n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
+  '<h3>Verwaltung (Passwort)</h3><div class="list">'+
+  [['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Reviergrenze neu zeichnen'],['pw','Verantwortlichen-Passwort ändern'],['neu','Weiteres Revier anlegen'],['bsp','Beispieldaten löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>'+
+  '<h3>Datensicherung</h3><div class="row"><button class="sec" id="xExp">Sicherung kopieren</button><button class="sec" id="xImp">Sicherung einspielen</button></div>'+
+  '<p class="mut">Prototyp: Die Daten liegen nur auf diesem Gerät. Im nächsten Schritt kommt die gemeinsame Cloud-Datenbank für alle Mitjäger.</p>',()=>{
+    document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=D.marker.find(x=>x.id===b.dataset.m);close();map.setView([m.lat,m.lng],17);openMarker(m.id)});
+    document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>needAdmin(()=>verw(b.dataset.v)));
+    $('#xExp').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(D));toast('Sicherung kopiert – z. B. in Notizen einfügen')}catch(e){toast('Kopieren nicht möglich')}};
+    $('#xImp').onclick=()=>sheet('Sicherung einspielen','<p>Gesicherten Text hier einfügen. Achtung: ersetzt alle Daten auf diesem Gerät.</p><textarea id="iT" style="min-height:160px"></textarea><div class="row" style="margin-top:10px"><button class="sec" id="iNo">Abbrechen</button><button id="iOk">Einspielen</button></div>',()=>{$('#iNo').onclick=mehr;$('#iOk').onclick=()=>{try{const n=JSON.parse($('#iT').value);if(!n.reviere)throw 0;D=n;save();draw();close();toast('Eingespielt')}catch(e){toast('Text ist keine gültige Sicherung')}}});
+  });
+}
+function verw(v){
+  const r=rev();
+  if(v==='teile')ask('Revierteile','Mit Komma trennen.',[{l:'Revierteile',v:r.teile.join(', ')}],x=>{r.teile=x[0].split(',').map(s=>s.trim()).filter(Boolean);if(!r.teile.length)r.teile=['Revier'];save();close();toast('Gespeichert')});
+  else if(v==='soll'){const ws=['Rehwild','Schwarzwild','Damwild','Rotwild','Fuchs'];ask('Abschussplan','Soll je Wildart für das laufende Jagdjahr (leer = kein Plan).',ws.map(w=>({l:w,t:'number',v:(r.soll||{})[w]||''})),x=>{r.soll={};ws.forEach((w,i)=>{if(x[i])r.soll[w]=+x[i]});save();close();toast('Gespeichert')})}
+  else if(v==='grenze'){close();grenzeZeichnen()}
+  else if(v==='pw')ask('Neues Passwort','Dieses Passwort bekommen alle Verantwortlichen.',[{l:'Neues Passwort'}],x=>{if(x[0].length<4){toast('Mindestens 4 Zeichen');return}r.adminPw=x[0];save();close();toast('Geändert')});
+  else if(v==='neu')ask('Neues Revier','Das neue Revier startet an der aktuellen Kartenmitte.',[{l:'Name'},{l:'Verantwortlichen-Passwort'}],x=>{if(!x[0]||x[1].length<4){toast('Name und Passwort (min. 4 Zeichen) nötig');return}const c=map.getCenter();const id=uid();D.reviere.push({id,name:x[0],center:[c.lat,c.lng],zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],adminPw:x[1],soll:{}});D.cur=id;save();draw();close();toast('Revier angelegt')});
+  else if(v==='bsp')sheet('Beispieldaten löschen?','<p>Entfernt die Beispiel-Strecke und -Arbeiten. Die Beispiel-Einrichtungen bleiben, damit du sie umbenennen oder verschieben kannst.</p><div class="row"><button class="sec" id="bNo">Abbrechen</button><button class="warn" id="bYes">Löschen</button></div>',()=>{$('#bNo').onclick=mehr;$('#bYes').onclick=()=>{D.strecke=D.strecke.filter(s=>s.by!=='Beispiel');D.arbeiten=D.arbeiten.filter(a=>a.id!=='a1');save();draw();close();toast('Beispieldaten gelöscht')}});
+}
+
+/* ---------- Navigation ---------- */
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+  const t=b.dataset.t;document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b&&t!=='erfassen'));
+  if(t==='karte')close();else if(t==='erfassen')erfassen();else if(t==='strecke')liste();else if(t==='arbeit')arbeiten();else mehr();
+});
+
+draw();sun();loadWind();setInterval(sun,60000);setInterval(draw,60000);
+if(!D.user)setTimeout(()=>needUser(()=>close()),600);
+}
+</script>
+</body>
+</html>
