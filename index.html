@@ -503,7 +503,23 @@ function sun(){
   if(!window.SunCalc){$('#sun').classList.add('hidden');return}
   const c=center(rev()),n=new Date(),s=SunCalc.getTimes(n,c[0],c[1]),m=SunCalc.getMoonIllumination(n),mt=SunCalc.getMoonTimes(n,c[0],c[1]);
   const p=m.phase,ph=p<.03||p>.97?'Neumond':p<.22?'zunehm. Sichel':p<.28?'erstes Viertel':p<.47?'zunehmend':p<.53?'Vollmond':p<.72?'abnehmend':p<.78?'letztes Viertel':'abnehm. Sichel';
-  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set)+'<br><b style="color:var(--g);text-decoration:underline">Jagdzeiten ›</b>';
+  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set)+(()=>{const v=vollmonde(1)[0];return v?'<br>🌕 Vollmond '+dTxt(v)+' '+hm(v):''})()+'<br><b style="color:var(--g);text-decoration:underline">Jagdzeiten ›</b>';
+}
+
+function vollmonde(n){
+  const out=[];if(!window.SunCalc)return out;
+  let t=new Date(),prev=SunCalc.getMoonIllumination(t).phase;
+  for(let i=0;i<24*400&&out.length<n;i++){t=new Date(t.getTime()+36e5);const ph=SunCalc.getMoonIllumination(t).phase;if(prev<.5&&ph>=.5)out.push(new Date(t.getTime()-18e5));prev=ph}
+  return out;
+}
+const WT=['So','Mo','Di','Mi','Do','Fr','Sa'];
+const dTxt=d=>WT[d.getDay()]+' '+pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.';
+function vollmondIcs(){
+  const vm=vollmonde(13),z=d=>d.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',now=z(new Date());
+  const ev=vm.map(d=>{const s=new Date(d.getTime()-36e5),e=new Date(d.getTime()+36e5);return['BEGIN:VEVENT','UID:vollmond-'+z(d)+'@revier-app','DTSTAMP:'+now,'DTSTART:'+z(s),'DTEND:'+z(e),'SUMMARY:🌕 Vollmond','DESCRIPTION:Vollmond gegen '+pad(d.getHours())+':'+pad(d.getMinutes())+' Uhr (Revier-App)','END:VEVENT'].join('\r\n')});
+  const txt=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Revier-App//Vollmond//DE','CALSCALE:GREGORIAN','X-WR-CALNAME:Vollmond'].concat(ev,['END:VCALENDAR']).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:'text/calendar'}));a.download='Vollmond.ics';document.body.appendChild(a);a.click();a.remove();
+  toast('Kalenderdatei geöffnet – „Alle hinzufügen“ wählen');
 }
 
 /* ---------- Bottom-Sheet ---------- */
@@ -1020,6 +1036,7 @@ function mehr(){
   const r=rev();
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
   sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(ADM()?' · Betreiber':S.admin?' · Betreiber-Modus aus':'')+'</div>'+
+  '<button class="sec card" id="xVm" style="width:100%;text-align:left;display:block"><b>Vollmond-Termine in den Kalender</b><div class="mut">Nächste: '+vollmonde(3).map(dTxt).join(', ')+' …</div></button>'+
   '<button class="sec card" id="xJz" style="width:100%;text-align:left;display:block"><b>Jagdzeiten'+(r&&r.land?' '+esc(JZ[r.land].n):'')+'</b><div class="mut">Was ist heute freigegeben?</div></button>'+
   (S.einr.some(e=>e.kamera)?'<h3>Wildkamera</h3><div class="list"><button class="sec card" id="xEmp" style="width:100%;text-align:left;display:block"><b>Empfehlung für heute</b><div class="mut">Wo und wann kommt das Wild heute am ehesten?</div></button><button class="sec card" id="xPr" style="width:100%;text-align:left;display:block"><b>Zu prüfen</b><div class="mut">Unsichere Kamerafotos bestätigen</div></button></div>':'')+'<button class="sec card" id="xKm" style="width:100%;text-align:left;display:block"><b>Kamera-Adresse dieses Reviers</b><div class="mut">Zielmail für SUPERSIM</div></button>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
@@ -1034,7 +1051,7 @@ function mehr(){
     document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>verw(b.dataset.a));
     $('#xExp').onclick=()=>{const d={revier:r,einrichtungen:S.einr,strecke:S.strecke,arbeiten:S.arbeiten,marker:S.marker,exportiert:new Date().toISOString()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='Sicherung_'+(r?r.name:'Revier')+'_'+localISO(new Date()).slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove()};
     $('#xOut').onclick=()=>{close();auth.signOut()};
-    $('#xJz').onclick=jagdzeiten;if($('#xEmp'))$('#xEmp').onclick=empfehlung;if($('#xPr'))$('#xPr').onclick=kamPruefen;$('#xKm').onclick=kamMail;
+    $('#xJz').onclick=jagdzeiten;$('#xVm').onclick=vollmondIcs;if($('#xEmp'))$('#xEmp').onclick=empfehlung;if($('#xPr'))$('#xPr').onclick=kamPruefen;$('#xKm').onclick=kamMail;
   });
 }
 async function verw(v){
