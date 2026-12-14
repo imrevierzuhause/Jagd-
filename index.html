@@ -108,6 +108,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 </div>
 
 <div id="fabs">
+<button id="fVor" class="hidden" aria-label="Kartenvorlage ein- oder ausblenden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 16 5-5 4 4 3-3 6 6"/></svg></button>
 <button id="fLayer" aria-label="Kartenhintergrund wechseln"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 8l10 5 10-5-10-5Z"/><path d="m2 13 10 5 10-5"/></svg></button>
 <button id="fAdd" aria-label="Etwas auf der Karte setzen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg></button>
 <button id="fGps" aria-label="Meinen Standort zeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -302,6 +303,7 @@ let selL=null;
 function hit(pts,zu,id){L.polyline(zu?pts.concat([pts[0]]):pts,{weight:22,opacity:0}).addTo(lay).on('click',ev=>{if(drawing)return;L.DomEvent.stopPropagation(ev);openLinie(id)})}
 const lenM=pts=>{let m=0;for(let i=1;i<pts.length;i++)m+=dist(pts[i-1],pts[i]);return m};
 const lenTxt=m=>m>=1000?(m/1000).toFixed(2).replace('.',',')+' km':Math.round(m)+' m';
+function actToast(t,lbl,fn){const d=document.createElement('div');d.className='toast';d.style.cssText='display:flex;gap:12px;align-items:center';d.innerHTML='<span>'+esc(t)+'</span>';const b=document.createElement('button');b.textContent=lbl;b.className='acc';b.style.cssText='min-height:36px;padding:6px 12px';b.onclick=()=>{fn();d.remove()};d.appendChild(b);document.body.appendChild(d);setTimeout(()=>d.remove(),9000)}
 function undoToast(t,undo){const d=document.createElement('div');d.className='toast';d.style.display='flex';d.style.gap='12px';d.style.alignItems='center';d.innerHTML='<span>'+esc(t)+'</span>';const b=document.createElement('button');b.textContent='Rückgängig';b.className='acc';b.style.minHeight='36px';b.style.padding='6px 12px';b.onclick=()=>{undo();d.remove();toast('Wiederhergestellt')};d.appendChild(b);document.body.appendChild(d);setTimeout(()=>d.remove(),8000)}
 let editId=null;
 function linieEdit(id){
@@ -389,12 +391,14 @@ let VL=null,vAlign=false;
 const vKey=()=>'vorlage.'+(rev()?rev().id:'');
 const mppAt=(lat)=>40075016.686*Math.cos(lat*Math.PI/180)/Math.pow(2,map.getZoom()+8);
 function vPos(){
+  const fb=$('#fVor');fb.classList.toggle('hidden',!VL||vAlign);fb.classList.toggle('on',!!(VL&&VL.on));
   if(!VL||!VL.on||!vEl.naturalWidth){vEl.style.display='none';return}
   const c=vAlign?map.getCenter():L.latLng(VL.c[0],VL.c[1]),p=map.latLngToLayerPoint(c),sc=VL.mpp/mppAt(c.lat);
   vEl.style.display='';vEl.style.opacity=VL.op;
   vEl.style.transform='translate('+(p.x-vEl.naturalWidth/2)+'px,'+(p.y-vEl.naturalHeight/2)+'px) rotate('+VL.rot+'deg) scale('+sc+')';
 }
 map.on('move zoomend viewreset',vPos);
+$('#fVor').onclick=()=>{if(!VL)return;VL.on=!VL.on;vSave();vPos();toast(VL.on?'Kartenvorlage eingeblendet':'Kartenvorlage ausgeblendet')};
 function vLoad(){try{const d=JSON.parse(lsGet(vKey())||'null');VL=d;if(d){vEl.onload=vPos;vEl.src=d.img}else vPos()}catch(e){VL=null;vPos()}}
 function vSave(){try{localStorage.setItem(vKey(),JSON.stringify(VL))}catch(e){toast('Bild zu groß zum Speichern auf diesem Gerät')}}
 function vorlageMenu(){
@@ -601,7 +605,7 @@ function linieZeichnen(typ){
   const upd2=()=>{pl.setLatLngs(pts);bar.innerHTML='<div style="margin-bottom:8px">'+t.n+': auf die Karte tippen, Punkt für Punkt. <b>'+pts.length+' Punkte</b></div><div class="row"><button class="sec" id="gNo">Abbrechen</button><button class="sec" id="gUndo">Zurück</button><button id="gOk">Fertig</button></div>';
     $('#gNo').onclick=end;$('#gUndo').onclick=()=>{pts.pop();upd2()};
     $('#gOk').onclick=()=>{const min=t.zu?3:2;if(pts.length<min){toast('Mindestens '+min+' Punkte');return}const P=pts.map(p=>({lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}));end();
-      ask('Name der Linie','Z. B. „Außengrenze“, „Weg am Knick“, „Revierteil Nord“.',[{l:'Name',v:t.n}],x=>{const r=rev();upd('reviere',r.id,{linien:(r.linien||[]).concat([{id:Date.now().toString(36),typ,name:x[0]||t.n,punkte:P,by:S.name,at:new Date().toISOString()}])});close();toast('Gespeichert')})}};
+      ask('Name der Linie','Z. B. „Außengrenze“, „Weg am Knick“, „Revierteil Nord“.',[{l:'Name',v:t.n}],x=>{const r=rev();upd('reviere',r.id,{linien:(r.linien||[]).concat([{id:Date.now().toString(36),typ,name:x[0]||t.n,punkte:P,by:S.name,at:new Date().toISOString()}])});close();if(VL&&VL.on)actToast('Linie gespeichert','Vorlage ausblenden',()=>{VL.on=false;vSave();vPos()});else toast('Gespeichert')})}};
   map.on('click',clk);upd2();
 }
 function grenzeZeichnen(){linieZeichnen('grenze')}
