@@ -503,7 +503,7 @@ function sun(){
   if(!window.SunCalc){$('#sun').classList.add('hidden');return}
   const c=center(rev()),n=new Date(),s=SunCalc.getTimes(n,c[0],c[1]),m=SunCalc.getMoonIllumination(n),mt=SunCalc.getMoonTimes(n,c[0],c[1]);
   const p=m.phase,ph=p<.03||p>.97?'Neumond':p<.22?'zunehm. Sichel':p<.28?'erstes Viertel':p<.47?'zunehmend':p<.53?'Vollmond':p<.72?'abnehmend':p<.78?'letztes Viertel':'abnehm. Sichel';
-  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set)+(()=>{const v=vollmonde(1)[0];return v?'<br>🌕 Vollmond '+dTxt(v)+' '+hm(v):''})()+'<br><b style="color:var(--g);text-decoration:underline">Jagdzeiten ›</b>';
+  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set)+(()=>{const m=mondNaechte();return m?'<br>🌕 Vollmond '+dTxt(m.v)+' '+hm(m.v)+'<br><b>Mondnächte '+pad(m.a.getDate())+'.–'+pad(m.b.getDate())+'.'+pad(m.b.getMonth()+1)+'.</b>':''})()+'<br><b style="color:var(--g);text-decoration:underline">Jagdzeiten ›</b>';
 }
 
 function vollmonde(n){
@@ -513,6 +513,12 @@ function vollmonde(n){
   return out;
 }
 const WT=['So','Mo','Di','Mi','Do','Fr','Sa'];
+// Mondnächte: Abende rund um den nächsten Vollmond, an denen der Mond um 22 Uhr zu mind. 90 % beleuchtet ist
+function mondNaechte(){
+  const v=vollmonde(1)[0];if(!v)return null;const out=[];
+  for(let d=-4;d<=4;d++){const t=new Date(v);t.setDate(t.getDate()+d);t.setHours(22,0,0,0);if(SunCalc.getMoonIllumination(t).fraction>=.9)out.push(new Date(t))}
+  return out.length?{a:out[0],b:out[out.length-1],v}:null;
+}
 const dTxt=d=>WT[d.getDay()]+' '+pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.';
 function vollmondIcs(){
   const vm=vollmonde(13),z=d=>d.toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',now=z(new Date());
