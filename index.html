@@ -557,7 +557,7 @@ function streckeTabelle(list){
 }
 function openEinr(id){
   const e=S.einr.find(x=>x.id===id);if(!e)return;const t=TYPEN[e.typ]||{n:e.typ};
-  const b=belegt(e),arb=S.arbeiten.filter(a=>a.einrId===id),st=S.strecke.filter(s=>s.einrId===id),wok=windOk(e);
+  const b=belegt(e),arb=S.arbeiten.filter(a=>a.einrId===id),st=S.strecke.filter(s=>s.einrId===id||s.einrId===sitzFuer(id)),wok=windOk(e);
   sheet(t.n,
   '<h2>'+(e.nr&&SITZE.includes(e.typ)?'<span class="tag" style="background:#5b605c;color:#fff;font-size:16px;vertical-align:middle">Nr. '+esc(e.nr)+'</span> ':'')+esc(e.name)+'</h2><div class="mut">'+(e.teil?esc(e.teil)+' · ':'')+'angelegt von '+esc(e.by)+'</div>'+
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
@@ -940,10 +940,15 @@ function parse(text){
   const a=t.match(/(\d+)\s*(jährig|jahre|jahr)/);if(a)r.notiz=a[1]+' Jahre alt';
   return r;
 }
+// Gibt es zu einer Kirrung o. ä. einen Sitz mit gleichem Namen, wird der Abschuss immer auf den Sitz gebucht
+const nm=e=>String(e.name||'').trim().toLowerCase();
+function sitzFuer(id){const e=S.einr.find(x=>x.id===id);if(!e||SITZE.includes(e.typ))return id;const s2=S.einr.find(x=>SITZE.includes(x.typ)&&nm(x)===nm(e));return s2?s2.id:id}
+const zwilling=e=>!SITZE.includes(e.typ)&&S.einr.some(x=>SITZE.includes(x.typ)&&nm(x)===nm(e));
 function erfassen(pre){
   if(!rev())return toast('Noch kein Revier');
   pre=pre||{};
-  if(!pre.einrId&&me){let bd=300,bb=null;for(const e of einrOf().filter(x=>!ZUGANG.includes(x.typ))){const d=dist([me.lat,me.lng],[e.lat,e.lng]);if(d<bd){bd=d;bb=e}}if(bb)pre.einrId=bb.id}
+  if(pre.einrId)pre.einrId=sitzFuer(pre.einrId);
+  if(!pre.einrId&&me){let bd=300,bb=null;for(const e of einrOf().filter(x=>!ZUGANG.includes(x.typ))){const d=dist([me.lat,me.lng],[e.lat,e.lng]);if(d<bd){bd=d;bb=e}}if(bb)pre.einrId=sitzFuer(bb.id)}
   const hasSR=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
   sheet('Abschuss erfassen',
   '<h2>Abschuss erfassen</h2><p class="mut">Sag z. B.: „Kanzel Senke, Rehwild, Jährling, 14 Kilo“ oder „Süd, Schwarzwild, Frischlingsbache“.</p>'+
@@ -952,7 +957,7 @@ function erfassen(pre){
   (hasSR?'':'<p class="mut">Dieser Browser hat keine eingebaute Spracherkennung. Tippe ins Feld oben und nutze das Mikrofon der Tastatur.</p>')+
   '<h3>Prüfen & ergänzen</h3>'+
   '<label>Datum / Uhrzeit</label><input id="xD" type="datetime-local" value="'+localISO(new Date())+'">'+
-  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().filter(e=>!ZUGANG.includes(e.typ)).slice().sort((a,b)=>((+a.nr||1e9)-(+b.nr||1e9))||a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+(e.nr?'Nr. '+esc(e.nr)+' – ':'')+esc(e.name)+'</option>').join('')+'</select>'+
+  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().filter(e=>!ZUGANG.includes(e.typ)&&!zwilling(e)).slice().sort((a,b)=>((+a.nr||1e9)-(+b.nr||1e9))||a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+(e.nr?'Nr. '+esc(e.nr)+' – ':'')+esc(e.name)+'</option>').join('')+'</select>'+
   '<label>Revierteil</label><select id="xT">'+(rev().teile||[]).map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>'+
   '<div class="grid2"><div><label>Wildart</label><select id="xW">'+Object.keys(WILD).map(w=>'<option>'+w+'</option>').join('')+'</select></div><div><label>Bezeichnung</label><select id="xB"></select></div></div>'+
   '<div class="grid2"><div><label>Geschlecht</label><select id="xG"><option value="m">männlich</option><option value="w">weiblich</option><option value="?">unbekannt</option></select></div><div><label>Altersklasse</label><input id="xA"></div></div>'+
@@ -966,7 +971,7 @@ function erfassen(pre){
     const jzW=()=>{const r=rev(),el=$('#xJz');if(!r||!r.land){el.innerHTML='';return}const c=jzCheck(r.land,$('#xW').value,$('#xB').value,new Date($('#xD').value));if(!c){el.innerHTML='';return}el.innerHTML=c.offen?(c.bed?'<div class="card" style="border-left:6px solid #e8a33a;margin-top:10px"><b>Nur mit Auflagen frei</b><div class="mut">'+esc(c.e[5]||'')+'</div></div>':''):'<div class="card" style="border-left:6px solid var(--bad);margin-top:10px"><b>Achtung: laut hinterlegter Jagdzeit geschont</b><div class="mut">'+esc(c.e[1])+': '+zTxt(c.e[4])+(c.e[5]?' – '+esc(c.e[5]):'')+'</div></div>'};
     $('#xW').onchange=()=>{fillB();jzW()};$('#xB').onchange=()=>{syncB();jzW()};$('#xD').onchange=jzW;
     $('#xE').onchange=()=>{const e=S.einr.find(x=>x.id===$('#xE').value);if(e&&e.teil)$('#xT').value=e.teil};
-    const apply=r=>{if(r.einrId){$('#xE').value=r.einrId;$('#xE').onchange()}if(r.teil)$('#xT').value=r.teil;if(r.wildart){$('#xW').value=r.wildart;fillB(r.bez)}if(r.gs)$('#xG').value=r.gs;if(r.ak)$('#xA').value=r.ak;if(r.gewicht)$('#xKg').value=r.gewicht;if(r.notiz)$('#xN').value=r.notiz};
+    const apply=r=>{if(r.einrId){$('#xE').value=sitzFuer(r.einrId);$('#xE').onchange()}if(r.teil)$('#xT').value=r.teil;if(r.wildart){$('#xW').value=r.wildart;fillB(r.bez)}if(r.gs)$('#xG').value=r.gs;if(r.ak)$('#xA').value=r.ak;if(r.gewicht)$('#xKg').value=r.gewicht;if(r.notiz)$('#xN').value=r.notiz};
     fillB();apply(pre);jzW();
     $('#parseB').onclick=()=>{const r=parse($('#say').textContent);apply(r);jzW();toast(Object.keys(r).length?'Erkannt – bitte prüfen':'Nichts erkannt')};
     $('#micB').onclick=()=>{
@@ -981,8 +986,8 @@ function erfassen(pre){
     };
     $('#xNo').onclick=close;
     $('#xOk').onclick=()=>{
-      const e=S.einr.find(x=>x.id===$('#xE').value);
-      const id=neu('strecke',{einrId:$('#xE').value,teil:$('#xT').value,datum:$('#xD').value,wildart:$('#xW').value,bez:$('#xB').value,gs:$('#xG').value,ak:$('#xA').value,gewicht:$('#xKg').value,erleger:$('#xEr').value,notiz:$('#xN').value,lat:e?e.lat:(me?me.lat:null),lng:e?e.lng:(me?me.lng:null)});
+      const eid=sitzFuer($('#xE').value),e=S.einr.find(x=>x.id===eid);
+      const id=neu('strecke',{einrId:eid,teil:$('#xT').value,datum:$('#xD').value,wildart:$('#xW').value,bez:$('#xB').value,gs:$('#xG').value,ak:$('#xA').value,gewicht:$('#xKg').value,erleger:$('#xEr').value,notiz:$('#xN').value,lat:e?e.lat:(me?me.lat:null),lng:e?e.lng:(me?me.lng:null)});
       toast('Abschuss gespeichert – Waidmannsheil!');later(()=>openStrecke(id));
     };
   });
