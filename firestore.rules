@@ -6,21 +6,23 @@ service cloud.firestore {
     function geheim() { return get(/databases/$(database)/documents/geheim/zugang).data; }
     function mitglied() { return angemeldet() && exists(/databases/$(database)/documents/beitritt/$(uid())); }
     function verantwortlich() { return mitglied() && exists(/databases/$(database)/documents/freischalten/$(uid())); }
-    function eigen() { return resource.data.byUid == uid(); }
-    function neuEigen() { return request.resource.data.byUid == uid(); }
+    // Zugang zu einem Revier: Verantwortliche immer, Jäger nur wenn zugeordnet
+    function revier(rid) { return verantwortlich() || (mitglied() &&
+      uid() in get(/databases/$(database)/documents/reviere/$(rid)).data.get('mitglieder', [])); }
+    function lesen() { return revier(resource.data.revierId); }
+    function anlegen() { return revier(request.resource.data.revierId) && request.resource.data.byUid == uid(); }
+    function eigenOderVerant() { return resource.data.byUid == uid() || verantwortlich(); }
 
     // Beitrittscode und Verantwortlichen-Passwort: niemand kann sie lesen
     match /geheim/{d} {
       allow read: if false;
       allow write: if verantwortlich();
     }
-    // Beitritt nur mit richtigem Beitrittscode
     match /beitritt/{u} {
       allow read: if angemeldet() && (u == uid() || verantwortlich());
       allow create: if angemeldet() && u == uid() && request.resource.data.code == geheim().beitrittscode;
       allow delete: if verantwortlich();
     }
-    // Verantwortliche nur mit richtigem Verantwortlichen-Passwort
     match /freischalten/{u} {
       allow read: if angemeldet() && (u == uid() || verantwortlich());
       allow create: if mitglied() && u == uid() && request.resource.data.pw == geheim().verantwortlich;
@@ -31,35 +33,35 @@ service cloud.firestore {
       allow write: if angemeldet() && u == uid();
     }
     match /reviere/{d} {
-      allow read: if mitglied();
+      allow read: if verantwortlich() || (mitglied() && uid() in resource.data.get('mitglieder', []));
       allow write: if verantwortlich();
     }
-    // Einrichtungen: anlegen/löschen/verschieben nur Verantwortliche, Wind & Notizen alle
+    // Einrichtungen: anlegen/löschen/verschieben nur Verantwortliche, Wind & Notizen alle mit Revierzugang
     match /einr/{d} {
-      allow read: if mitglied();
+      allow read: if lesen();
       allow create, delete: if verantwortlich();
-      allow update: if verantwortlich() || (mitglied() &&
+      allow update: if verantwortlich() || (lesen() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wind', 'notiz', 'editBy', 'editAt']));
     }
     match /strecke/{d} {
-      allow read: if mitglied();
-      allow create: if mitglied() && neuEigen();
-      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+      allow read: if lesen();
+      allow create: if anlegen();
+      allow update, delete: if lesen() && eigenOderVerant();
     }
     match /arbeiten/{d} {
-      allow read, update: if mitglied();
-      allow create: if mitglied() && neuEigen();
-      allow delete: if mitglied() && (eigen() || verantwortlich());
+      allow read, update: if lesen();
+      allow create: if anlegen();
+      allow delete: if lesen() && eigenOderVerant();
     }
     match /belegung/{d} {
-      allow read: if mitglied();
-      allow create: if mitglied() && neuEigen();
-      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+      allow read: if lesen();
+      allow create: if anlegen();
+      allow update, delete: if lesen() && eigenOderVerant();
     }
     match /marker/{d} {
-      allow read: if mitglied();
-      allow create: if mitglied() && neuEigen();
-      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+      allow read: if lesen();
+      allow create: if anlegen();
+      allow update, delete: if lesen() && eigenOderVerant();
     }
   }
 }
