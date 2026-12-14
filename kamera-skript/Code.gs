@@ -6,7 +6,7 @@
 const PROJEKT = 'revier-jagd';
 const FS = 'https://firestore.googleapis.com/v1/projects/' + PROJEKT + '/databases/(default)/documents';
 const LABEL = 'Revier-App verarbeitet';
-const BESUCH_MIN = 10;          // Fotos innerhalb von 10 Minuten = ein Besuch
+const BESUCH_MIN = 25;          // Fotos innerhalb von 25 Minuten = ein Besuch (passt zu 10- und 20-Minuten-Sperrzeit)
 const SICHER_AB = 0.7;          // darunter: Foto zur Prüfung in die App
 const KI_PRO_BESUCH = 3;        // höchstens so viele KI-Abfragen pro Besuch (spart Gratis-Kontingent)
 const ARTEN = ['Wildschwein','Reh','Rothirsch','Damhirsch','Fuchs','Dachs','Waschbär','Marderhund','Marder','Feldhase','Wildkaninchen','Katze','Hund','Mensch','Fahrzeug','Vogel','Sonstiges'];
