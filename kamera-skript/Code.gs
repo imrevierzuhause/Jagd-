@@ -95,7 +95,7 @@ function einFoto(m, kameras, key) {
 }
 
 function frageKI(key, att) {
-  const modell = PropertiesService.getScriptProperties().getProperty('GEMINI_MODELL') || 'gemini-2.5-flash';
+  const modell = PropertiesService.getScriptProperties().getProperty('GEMINI_MODELL') || 'gemini-3.5-flash-lite';
   const prompt = 'Du siehst ein Wildkamerafoto einer Seissiger-Kamera aus Norddeutschland. ' +
     'Unten ist eine schwarze Leiste mit Kameranummer, Datum/Uhrzeit (TT/MM/JJJJ HH:MM:SS) und Temperatur in °C. ' +
     'Die Kamera markiert Tiere eventuell mit einem weißen Rahmen und einer Beschriftung – diese kann falsch oder unvollständig sein. ' +
