@@ -152,7 +152,8 @@ const db=firebase.firestore();
 try{db.enablePersistence({synchronizeTabs:true}).catch(()=>{})}catch(e){}
 
 /* ---------- Stammdaten ---------- */
-const TYPEN={kanzel:{n:'Kanzel',c:'#1d3527',s:'K'},hochsitz:{n:'Hochsitz',c:'#2c5f3f',s:'H'},leiter:{n:'Leiter',c:'#4c7a3a',s:'L'},bock:{n:'Drückjagdbock',c:'#7a5a2c',s:'D'},kirrung:{n:'Kirrung',c:'#8a3b2c',s:'Ki'},luder:{n:'Luderplatz',c:'#5a2c4a',s:'Lu'},wildacker:{n:'Wildacker',c:'#6b8a1f',s:'W'},salz:{n:'Salzlecke',c:'#5a6b7a',s:'S'},fuetterung:{n:'Fütterung',c:'#8a6b1f',s:'F'}};
+const TYPEN={kanzel:{n:'Kanzel',c:'#1d3527',s:'K'},hochsitz:{n:'Hochsitz',c:'#2c5f3f',s:'H'},leiter:{n:'Leiter',c:'#4c7a3a',s:'L'},bock:{n:'Drückjagdbock',c:'#7a5a2c',s:'D'},kirrung:{n:'Kirrung',c:'#8a3b2c',s:'Ki'},luder:{n:'Luderplatz',c:'#5a2c4a',s:'Lu'},wildacker:{n:'Wildacker',c:'#6b8a1f',s:'W'},salz:{n:'Salzlecke',c:'#5a6b7a',s:'S'},fuetterung:{n:'Fütterung',c:'#8a6b1f',s:'F'},tor:{n:'Tor (verschlossen)',c:'#3a3a3a',s:'T'},schranke:{n:'Schranke',c:'#b0302a',s:'Sch'},parkplatz:{n:'Parkplatz / Zufahrt',c:'#1f5fbf',s:'P'}};
+const ZUGANG=['tor','schranke','parkplatz'];
 const SITZE=['kanzel','hochsitz','leiter','bock'];
 const MK={sichtung:{n:'Sichtung',c:'#1f6feb',s:'S'},anschuss:{n:'Anschuss',c:'#d23b2e',s:'✕'},schaden:{n:'Wildschaden',c:'#8a6b1f',s:'!'}};
 const WILD={
@@ -366,7 +367,7 @@ function draw(){
     (zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,zu,l.id)}
   for(const e of S.einr){
     const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
-    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
+    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+(ZUGANG.includes(e.typ)?';border-radius:6px':'')+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
     L.marker([e.lat,e.lng],{icon:ic,title:e.name}).addTo(lay).on('click',()=>openEinr(e.id)).bindTooltip(esc(e.name),{direction:'top',offset:[0,-16]});
   }
   for(const m of S.marker){
@@ -459,18 +460,18 @@ function openEinr(id){
   '<h2>'+esc(e.name)+'</h2><div class="mut">'+esc(e.teil||'')+' · angelegt von '+esc(e.by)+'</div>'+
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
   (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||S.verant?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
-  '<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>'+
-  '<h3>Notizen</h3><textarea id="eNotiz" placeholder="z. B. Schussfeld, Zugang, Besonderheiten">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
-  '<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st)+
+  (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
+  '<h3>Notizen</h3><textarea id="eNotiz" placeholder="'+(ZUGANG.includes(e.typ)?'z. B. Schlüssel bei …, wer hat Zugang, Öffnungshinweise':'z. B. Schussfeld, Zugang, Besonderheiten')+'">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
+  (ZUGANG.includes(e.typ)?'':'<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st))+
   '<h3>Arbeiten</h3><div>'+arbHtml(arb)+'</div><div class="row"><input id="aNew" placeholder="z. B. Leiter morsch"><button id="aAdd" style="flex:0 0 auto">+</button></div>'+
   '<h3>Navigation</h3><p><a href="https://www.google.com/maps/dir/?api=1&destination='+e.lat+','+e.lng+'" target="_blank" rel="noopener">Google Maps</a> · <a href="https://maps.apple.com/?daddr='+e.lat+','+e.lng+'" target="_blank" rel="noopener">Apple Karten</a><br><span class="mut">'+(+e.lat).toFixed(5)+', '+(+e.lng).toFixed(5)+'</span></p>'+
-  '<div class="row" style="margin-top:16px"><button id="eSave">Speichern</button><button class="acc" id="eShot">Abschuss hier</button></div>'+
+  '<div class="row" style="margin-top:16px"><button id="eSave">Speichern</button>'+(ZUGANG.includes(e.typ)?'':'<button class="acc" id="eShot">Abschuss hier</button>')+'</div>'+
   '<h3>Verwaltung (Verantwortliche)</h3><div class="row"><button class="sec" id="eEdit">Name/Typ ändern</button><button class="sec" id="eMove">Verschieben</button><button class="warn" id="eDel">Löschen</button></div>',
   ()=>{
-    const sv=()=>{const w=[...document.querySelectorAll('.winds input:checked')].map(i=>i.value),n=$('#eNotiz').value;if(JSON.stringify(w)===JSON.stringify(e.wind||[])&&n===(e.notiz||''))return;upd('einr',id,{wind:w,notiz:n,editBy:S.name,editAt:new Date().toISOString()})};
+    const sv=()=>{const w=ZUGANG.includes(e.typ)?(e.wind||[]):[...document.querySelectorAll('.winds input:checked')].map(i=>i.value),n=$('#eNotiz').value;if(JSON.stringify(w)===JSON.stringify(e.wind||[])&&n===(e.notiz||''))return;upd('einr',id,{wind:w,notiz:n,editBy:S.name,editAt:new Date().toISOString()})};
     $('#eSave').onclick=()=>{sv();toast('Gespeichert');close()};
     document.querySelectorAll('.winds input').forEach(i=>i.onchange=sv);
-    $('#eShot').onclick=()=>{sv();erfassen({einrId:id})};
+    if($('#eShot'))$('#eShot').onclick=()=>{sv();erfassen({einrId:id})};
     $('#aAdd').onclick=()=>{const v=$('#aNew').value.trim();if(!v)return;neu('arbeiten',{einrId:id,text:v,doneBy:'',doneAt:''});later(()=>openEinr(id))};
     bindArb(()=>openEinr(id));
     if($('#bSet'))$('#bSet').onclick=()=>{const [h,m]=$('#bBis').value.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<new Date())d.setDate(d.getDate()+1);neu('belegung',{einrId:id,bis:d.toISOString()});later(()=>openEinr(id));toast('Für alle als belegt markiert')};
@@ -569,7 +570,7 @@ function grenzeAlt(){
 function parse(text){
   const t=' '+text.toLowerCase().replace(/[.,;:!?]/g,' ')+' ',r={},teile=(rev().teile||[]).map(x=>x.toLowerCase());
   let best=null,bs=0;
-  for(const e of einrOf()){const n=e.name.toLowerCase();let s=t.includes(n)?10:0;
+  for(const e of einrOf().filter(x=>!ZUGANG.includes(x.typ))){const n=e.name.toLowerCase();let s=t.includes(n)?10:0;
     n.split(/\s+/).filter(w=>w.length>2&&!teile.includes(w)).forEach(w=>{if(t.includes(w))s+=TYPEN[e.typ]&&w===TYPEN[e.typ].n.toLowerCase()?0.5:(/^\d+$/.test(w)?1.5:2)});
     if(s>bs){bs=s;best=e}}
   if(best&&bs>=2)r.einrId=best.id;
@@ -589,7 +590,7 @@ function parse(text){
 function erfassen(pre){
   if(!rev())return toast('Noch kein Revier');
   pre=pre||{};
-  if(!pre.einrId&&me){let bd=300,bb=null;for(const e of einrOf()){const d=dist([me.lat,me.lng],[e.lat,e.lng]);if(d<bd){bd=d;bb=e}}if(bb)pre.einrId=bb.id}
+  if(!pre.einrId&&me){let bd=300,bb=null;for(const e of einrOf().filter(x=>!ZUGANG.includes(x.typ))){const d=dist([me.lat,me.lng],[e.lat,e.lng]);if(d<bd){bd=d;bb=e}}if(bb)pre.einrId=bb.id}
   const hasSR=!!(window.SpeechRecognition||window.webkitSpeechRecognition);
   sheet('Abschuss erfassen',
   '<h2>Abschuss erfassen</h2><p class="mut">Sag z. B.: „Kanzel Senke, Rehwild, Jährling, 14 Kilo“ oder „Süd, Schwarzwild, Frischlingsbache“.</p>'+
@@ -598,7 +599,7 @@ function erfassen(pre){
   (hasSR?'':'<p class="mut">Dieser Browser hat keine eingebaute Spracherkennung. Tippe ins Feld oben und nutze das Mikrofon der Tastatur.</p>')+
   '<h3>Prüfen & ergänzen</h3>'+
   '<label>Datum / Uhrzeit</label><input id="xD" type="datetime-local" value="'+localISO(new Date())+'">'+
-  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().slice().sort((a,b)=>a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+'</option>').join('')+'</select>'+
+  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().filter(e=>!ZUGANG.includes(e.typ)).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+'</option>').join('')+'</select>'+
   '<label>Revierteil</label><select id="xT">'+(rev().teile||[]).map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>'+
   '<div class="grid2"><div><label>Wildart</label><select id="xW">'+Object.keys(WILD).map(w=>'<option>'+w+'</option>').join('')+'</select></div><div><label>Bezeichnung</label><select id="xB"></select></div></div>'+
   '<div class="grid2"><div><label>Geschlecht</label><select id="xG"><option value="m">männlich</option><option value="w">weiblich</option><option value="?">unbekannt</option></select></div><div><label>Altersklasse</label><input id="xA"></div></div>'+
