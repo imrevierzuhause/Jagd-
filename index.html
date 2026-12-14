@@ -223,7 +223,7 @@ function loginView(mode){
     try{
       if(reg){const n=$('#lN').value.trim();if(!n){$('#lErr').textContent='Bitte Namen eintragen.';return}
         registering=true;const c=await auth.createUserWithEmailAndPassword(m,p);await c.user.updateProfile({displayName:n});
-        await db.collection('users').doc(c.user.uid).set({name:n,email:m,at:new Date().toISOString()});S.name=n;registering=false;start(c.user)}
+        try{await db.collection('users').doc(c.user.uid).set({name:n,email:m,at:new Date().toISOString()})}catch(e){};S.name=n;registering=false;start(c.user)}
       else await auth.signInWithEmailAndPassword(m,p);
     }catch(e){registering=false;$('#lErr').textContent=aerr(e)}
   };
