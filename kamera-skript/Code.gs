@@ -38,7 +38,7 @@ function einFoto(m, kameras, key) {
   const name = ((m.getSubject().match(/Kamera:\s*(.+)/) || [])[1] || '').trim();
   const att = m.getAttachments().find(a => /^image\//.test(a.getContentType()));
   if (!name || !att) return;
-  const k = kameras[name.toLowerCase()] || null;
+  const k = findeKamera(kameras, name, m.getTo() + ',' + (m.getHeader('Delivered-To') || ''));
   // Spar-Modus: läuft schon ein Besuch mit genug KI-Abfragen, Foto nur dem Besuch zurechnen
   const vorab = Utilities.formatDate(m.getDate(), 'Europe/Berlin', "yyyy-MM-dd'T'HH:mm:ss");
   const vb = (k ? k.revierId : 'ohne') + '_' + (k ? k.einrId : name.replace(/[^\w-]/g, '_')) + '_' + vorab.slice(0, 7);
@@ -122,14 +122,29 @@ function holeWetter(lat, lng, zeit) {
   } catch (e) { return {}; }
 }
 
+/** Kamera finden: Name + (falls vorhanden) Revier-Kürzel aus der Empfängeradresse (imrevierzuhause+kuerzel@gmail.com). */
+function findeKamera(kameras, name, an) {
+  const tag = ((an || '').match(/\+([^@\s>,]+)@/) || [])[1];
+  let k = kameras.filter(x => x.name === name.toLowerCase());
+  if (tag) k = k.filter(x => x.kuerzel && x.kuerzel.toLowerCase() === tag.toLowerCase());
+  if (k.length === 1) return k[0];
+  if (k.length > 1) console.warn('Kamera „' + name + '“ gibt es in mehreren Revieren – bitte die Revier-Mailadresse (+Kürzel) als Zielmail nutzen.');
+  else console.warn('Kamera „' + name + '“' + (tag ? ' (Revier-Kürzel ' + tag + ')' : '') + ' ist in keinem Revier eingetragen.');
+  return null;
+}
+
 function ladeKameras() {
   const q = { structuredQuery: { from: [{ collectionId: 'einr' }], where: { fieldFilter: { field: { fieldPath: 'kamera' }, op: 'EQUAL', value: { booleanValue: true } } } } };
   const r = UrlFetchApp.fetch(FS + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(q), headers: auth() });
-  const out = {};
+  const rq = { structuredQuery: { from: [{ collectionId: 'reviere' }], select: { fields: [{ fieldPath: 'mailKuerzel' }] } } };
+  const rr = UrlFetchApp.fetch(FS + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(rq), headers: auth() });
+  const kz = {};
+  JSON.parse(rr.getContentText()).forEach(x => { if (x.document) kz[x.document.name.split('/').pop()] = (vonFs(x.document.fields).mailKuerzel || ''); });
+  const out = [];
   JSON.parse(r.getContentText()).forEach(x => {
     if (!x.document) return;
     const d = vonFs(x.document.fields), id = x.document.name.split('/').pop();
-    if (d.kameraName) out[String(d.kameraName).trim().toLowerCase()] = { revierId: d.revierId, einrId: id, lat: d.lat, lng: d.lng };
+    if (d.kameraName) out.push({ name: String(d.kameraName).trim().toLowerCase(), revierId: d.revierId, kuerzel: kz[d.revierId] || '', einrId: id, lat: d.lat, lng: d.lng });
   });
   return out;
 }

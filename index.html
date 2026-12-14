@@ -307,7 +307,7 @@ function neuesRevier(erstes){
   '<label for="rR">meine Rolle dort</label><select id="rR"><option value="jaeger">Jäger</option><option value="verant">Verantwortlicher</option></select>'+
   '<label class="chk" style="color:var(--ink)"><input type="checkbox" id="rB"> 10 Beispiel-Einrichtungen zum Ausprobieren anlegen</label><button id="rGo" style="width:100%;margin-top:12px">Revier anlegen</button>',()=>{
     $('#rGo').onclick=()=>{const n=$('#rN').value.trim();if(!n)return toast('Name fehlt');const bsp=$('#rB').checked,ich=$('#rI').checked,mail=$('#rM').value.trim().toLowerCase();const ref=db.collection('reviere').doc(),c=map.getCenter();
-      const r=Object.assign({name:n,land:$('#rL').value,mitglieder:ich?[S.uid]:[],rollen:ich?{[S.uid]:$('#rR').value}:{},center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta());
+      const r=Object.assign({name:n,mailKuerzel:slug(n)+'-'+ref.id.slice(0,4).toLowerCase(),land:$('#rL').value,mitglieder:ich?[S.uid]:[],rollen:ich?{[S.uid]:$('#rR').value}:{},center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta());
       const batch=db.batch();batch.set(ref,r);
       if(bsp){const o=[[.004,-.009],[-.0025,.0085],[.0065,.005],[.0095,-.012],[-.0065,-.004],[-.0045,.015],[.0005,-.014],[-.0095,.01],[-.0075,.003],[.0045,-.002]];[['Kanzel 1','kanzel'],['Kanzel 2','kanzel'],['Leiter 1','leiter'],['Hochsitz 1','hochsitz'],['Drückjagdbock 1','bock'],['Drückjagdbock 2','bock'],['Kirrung 1','kirrung'],['Luderplatz','luder'],['Wildacker','wildacker'],['Salzlecke','salz']].forEach((e,i)=>batch.set(db.collection('einr').doc(),Object.assign({revierId:ref.id,name:e[0],typ:e[1],lat:c.lat+o[i][0]/2,lng:c.lng+o[i][1]/2,teil:'Nord',wind:[],notiz:'Beispiel'},meta())))}
       if(mail)batch.set(db.collection('einladungen').doc(ref.id+'_'+mail),Object.assign({rid:ref.id,revierName:n,email:mail,rolle:'verant'},meta()));
@@ -541,7 +541,7 @@ function openEinr(id){
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
   (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||canEdit()?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
-  (ZUGANG.includes(e.typ)&&e.typ!=='kamera'?'':'<h3>Wildkamera</h3>'+(e.typ==='kamera'?'':'<label class="chk" style="color:var(--ink)"><input type="checkbox" id="eCam"'+(e.kamera?' checked':'')+(canEdit()?'':' disabled')+'> Hier hängt eine Wildkamera</label>')+(e.kamera||e.typ==='kamera'?'<label for="eCamN">Name der Kamera in SUPERSIM (für die automatische Zuordnung der Fotos)</label><input id="eCamN" value="'+esc(e.kameraName||'')+'" placeholder="z. B. Kirrung Erlen'+'"'+(canEdit()?'':' disabled')+'>':'')+(e.kamera?'<button class="sec" id="eKam" style="width:100%;margin-top:8px">Kamera-Auswertung ansehen</button>':'')+(canEdit()?'':'<div class="mut">Ändern nur durch Verantwortliche.</div>'))+
+  (ZUGANG.includes(e.typ)&&e.typ!=='kamera'?'':'<h3>Wildkamera</h3>'+(e.typ==='kamera'?'':'<label class="chk" style="color:var(--ink)"><input type="checkbox" id="eCam"'+(e.kamera?' checked':'')+(canEdit()?'':' disabled')+'> Hier hängt eine Wildkamera</label>')+(e.kamera||e.typ==='kamera'?'<label for="eCamN">Name der Kamera in SUPERSIM (für die automatische Zuordnung der Fotos)</label><input id="eCamN" value="'+esc(e.kameraName||'')+'" placeholder="z. B. Kirrung Erlen'+'"'+(canEdit()?'':' disabled')+'>':'')+(rev().mailKuerzel?'<div class="mut">Zielmail in SUPERSIM: '+esc(kamAdresse(rev()))+'</div>':'')+(e.kamera?'<button class="sec" id="eKam" style="width:100%;margin-top:8px">Kamera-Auswertung ansehen</button>':'')+(canEdit()?'':'<div class="mut">Ändern nur durch Verantwortliche.</div>'))+
   '<h3>Notizen</h3><textarea id="eNotiz" placeholder="'+(e.typ==='kamera'?'z. B. Modell, Blickrichtung, Akku/SD-Karte gewechselt am …':ZUGANG.includes(e.typ)?'z. B. Schlüssel bei …, wer hat Zugang, Öffnungshinweise':'z. B. Schussfeld, Zugang, Besonderheiten')+'">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st))+
   '<h3>Arbeiten</h3><div>'+arbHtml(arb)+'</div><div class="row"><input id="aNew" placeholder="z. B. Leiter morsch"><button id="aAdd" style="flex:0 0 auto">+</button></div>'+
@@ -775,6 +775,17 @@ function landWahl(after){
 }
 
 /* ---------- Wildkamera-Auswertung ---------- */
+const KAM_MAIL='imrevierzuhause@gmail.com';
+const slug=t=>t.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,20)||'revier';
+const kamAdresse=r=>KAM_MAIL.replace('@','+'+r.mailKuerzel+'@');
+function kamMail(){
+  const r=rev();if(!r)return;
+  if(!r.mailKuerzel){if(!canEdit())return toast('Noch keine Kamera-Adresse – bitte Verantwortlichen fragen');r.mailKuerzel=slug(r.name)+'-'+r.id.slice(0,4).toLowerCase();upd('reviere',r.id,{mailKuerzel:r.mailKuerzel})}
+  const a=kamAdresse(r);
+  sheet('Kamera-Adresse','<h2>Kamera-Adresse für „'+esc(r.name)+'“</h2><p>Diese Adresse trägt jeder Kamerabesitzer im <b>SUPERSIM-Portal</b> (www.supersim.camera → Kameras → Kamera anklicken → Zielmails) bei allen Kameras dieses Reviers ein:</p><div class="card" style="font-size:17px;font-weight:700;word-break:break-all">'+esc(a)+'</div><button id="kmC" style="width:100%">Adresse kopieren</button><p class="mut" style="margin-top:12px">So landen die Fotos sicher in diesem Revier – auch wenn ein anderes Revier eine Kamera mit gleichem Namen hat. Zusätzlich muss die Kamera in der App bei ihrer Einrichtung mit dem SUPERSIM-Namen eingetragen sein.</p>',()=>{
+    $('#kmC').onclick=async()=>{try{await navigator.clipboard.writeText(a);toast('Kopiert')}catch(e){toast('Bitte von Hand kopieren')}};
+  });
+}
 const KART=['Wildschwein','Reh','Rothirsch','Damhirsch','Fuchs','Dachs','Waschbär','Marderhund','Marder','Feldhase','Wildkaninchen','Katze','Hund','Vogel','Sonstiges'];
 let KAM={rid:null,stat:[],prue:[],base:{}};
 const kArten=()=>{try{const a=JSON.parse(lsGet('kam.arten')||'null');return Array.isArray(a)&&a.length?a:['Wildschwein']}catch(e){return['Wildschwein']}};
@@ -1010,7 +1021,7 @@ function mehr(){
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
   sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(ADM()?' · Betreiber':S.admin?' · Betreiber-Modus aus':'')+'</div>'+
   '<button class="sec card" id="xJz" style="width:100%;text-align:left;display:block"><b>Jagdzeiten'+(r&&r.land?' '+esc(JZ[r.land].n):'')+'</b><div class="mut">Was ist heute freigegeben?</div></button>'+
-  (S.einr.some(e=>e.kamera)?'<h3>Wildkamera</h3><div class="list"><button class="sec card" id="xEmp" style="width:100%;text-align:left;display:block"><b>Empfehlung für heute</b><div class="mut">Wo und wann kommt das Wild heute am ehesten?</div></button><button class="sec card" id="xPr" style="width:100%;text-align:left;display:block"><b>Zu prüfen</b><div class="mut">Unsichere Kamerafotos bestätigen</div></button></div>':'')+
+  (S.einr.some(e=>e.kamera)?'<h3>Wildkamera</h3><div class="list"><button class="sec card" id="xEmp" style="width:100%;text-align:left;display:block"><b>Empfehlung für heute</b><div class="mut">Wo und wann kommt das Wild heute am ehesten?</div></button><button class="sec card" id="xPr" style="width:100%;text-align:left;display:block"><b>Zu prüfen</b><div class="mut">Unsichere Kamerafotos bestätigen</div></button></div>':'')+'<button class="sec card" id="xKm" style="width:100%;text-align:left;display:block"><b>Kamera-Adresse dieses Reviers</b><div class="mut">Zielmail für SUPERSIM</div></button>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
   (canEdit()?'<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
   [['mitglieder','Mitglieder & Einladungen'],['land','Bundesland festlegen (für Jagdzeiten)'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
@@ -1023,7 +1034,7 @@ function mehr(){
     document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>verw(b.dataset.a));
     $('#xExp').onclick=()=>{const d={revier:r,einrichtungen:S.einr,strecke:S.strecke,arbeiten:S.arbeiten,marker:S.marker,exportiert:new Date().toISOString()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='Sicherung_'+(r?r.name:'Revier')+'_'+localISO(new Date()).slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove()};
     $('#xOut').onclick=()=>{close();auth.signOut()};
-    $('#xJz').onclick=jagdzeiten;if($('#xEmp'))$('#xEmp').onclick=empfehlung;if($('#xPr'))$('#xPr').onclick=kamPruefen;
+    $('#xJz').onclick=jagdzeiten;if($('#xEmp'))$('#xEmp').onclick=empfehlung;if($('#xPr'))$('#xPr').onclick=kamPruefen;$('#xKm').onclick=kamMail;
   });
 }
 async function verw(v){
