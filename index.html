@@ -541,7 +541,7 @@ function openEinr(id){
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
   (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||canEdit()?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
-  (ZUGANG.includes(e.typ)?'':'<h3>Wildkamera</h3><label class="chk" style="color:var(--ink)"><input type="checkbox" id="eCam"'+(e.kamera?' checked':'')+(canEdit()?'':' disabled')+'> Hier hängt eine Wildkamera</label>'+(e.kamera?'<label for="eCamN">Name der Kamera in SUPERSIM (für die automatische Zuordnung der Fotos)</label><input id="eCamN" value="'+esc(e.kameraName||'')+'" placeholder="z. B. Kirrung Erlen'+'"'+(canEdit()?'':' disabled')+'>':'')+(canEdit()?'':'<div class="mut">Ändern nur durch Verantwortliche.</div>'))+
+  (ZUGANG.includes(e.typ)?'':'<h3>Wildkamera</h3><label class="chk" style="color:var(--ink)"><input type="checkbox" id="eCam"'+(e.kamera?' checked':'')+(canEdit()?'':' disabled')+'> Hier hängt eine Wildkamera</label>'+(e.kamera?'<label for="eCamN">Name der Kamera in SUPERSIM (für die automatische Zuordnung der Fotos)</label><input id="eCamN" value="'+esc(e.kameraName||'')+'" placeholder="z. B. Kirrung Erlen'+'"'+(canEdit()?'':' disabled')+'>':'')+(e.kamera?'<button class="sec" id="eKam" style="width:100%;margin-top:8px">Kamera-Auswertung ansehen</button>':'')+(canEdit()?'':'<div class="mut">Ändern nur durch Verantwortliche.</div>'))+
   '<h3>Notizen</h3><textarea id="eNotiz" placeholder="'+(e.typ==='kamera'?'z. B. Modell, Blickrichtung, Akku/SD-Karte gewechselt am …':ZUGANG.includes(e.typ)?'z. B. Schlüssel bei …, wer hat Zugang, Öffnungshinweise':'z. B. Schussfeld, Zugang, Besonderheiten')+'">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st))+
   '<h3>Arbeiten</h3><div>'+arbHtml(arb)+'</div><div class="row"><input id="aNew" placeholder="z. B. Leiter morsch"><button id="aAdd" style="flex:0 0 auto">+</button></div>'+
@@ -553,6 +553,7 @@ function openEinr(id){
     $('#eSave').onclick=()=>{sv();toast('Gespeichert');close()};
     document.querySelectorAll('.winds input').forEach(i=>i.onchange=sv);
     if($('#eShot'))$('#eShot').onclick=()=>{sv();erfassen({einrId:id})};
+    if($('#eKam'))$('#eKam').onclick=()=>kamAuswertung(id);
     if($('#eCam')&&canEdit())$('#eCam').onchange=ev=>{upd('einr',id,{kamera:ev.target.checked,editBy:S.name,editAt:new Date().toISOString()});later(()=>openEinr(id))};
     if($('#eCamN')&&canEdit())$('#eCamN').onchange=ev=>{upd('einr',id,{kameraName:ev.target.value.trim(),editBy:S.name,editAt:new Date().toISOString()});toast('Kamera-Name gespeichert')};
     $('#aAdd').onclick=()=>{const v=$('#aNew').value.trim();if(!v)return;neu('arbeiten',{einrId:id,text:v,doneBy:'',doneAt:''});later(()=>openEinr(id))};
@@ -773,6 +774,117 @@ function landWahl(after){
   });
 }
 
+/* ---------- Wildkamera-Auswertung ---------- */
+const KART=['Wildschwein','Reh','Rothirsch','Damhirsch','Fuchs','Dachs','Waschbär','Marderhund','Marder','Feldhase','Wildkaninchen','Katze','Hund','Vogel','Sonstiges'];
+let KAM={rid:null,stat:[],prue:[],base:{}};
+const kArten=()=>{try{const a=JSON.parse(lsGet('kam.arten')||'null');return Array.isArray(a)&&a.length?a:['Wildschwein']}catch(e){return['Wildschwein']}};
+async function kamLaden(){
+  const r=rev();if(!r)return;
+  const [a,b]=await Promise.all([db.collection('kamstat').where('revierId','==',r.id).get(),db.collection('kamprue').where('revierId','==',r.id).get()]);
+  KAM={rid:r.id,stat:a.docs.map(d=>Object.assign({id:d.id},d.data())),prue:b.docs.map(d=>Object.assign({id:d.id},d.data())).sort((x,y)=>y.s.localeCompare(x.s)),base:KAM.rid===r.id?KAM.base:{}};
+}
+const nacht=s=>{const d=new Date(s);d.setHours(d.getHours()-12);return localISO(d).slice(0,10)};
+function besuche(einrId,arten,tage){
+  const ab=new Date(Date.now()-tage*864e5).toISOString().slice(0,10);
+  const out=[];KAM.stat.filter(b=>!einrId||b.einrId===einrId).forEach(b=>(b.ev||[]).forEach(v=>{if(v.s.slice(0,10)<ab)return;out.push(Object.assign({einrId:b.einrId,bucket:b.id},v))}));
+  const alle=out.sort((x,y)=>x.s.localeCompare(y.s));
+  return{alle,treffer:alle.filter(v=>v.t&&arten.some(a=>v.t[a]>0))};
+}
+function naechte(alle,tage){
+  if(!alle.length)return[];
+  const start=new Date(Math.max(new Date(alle[0].s).getTime()-864e5,Date.now()-tage*864e5)),out=[];
+  for(let d=new Date(start);d<=new Date();d=new Date(d.getTime()+864e5))out.push(localISO(d).slice(0,10));
+  return out;
+}
+async function kamBasis(e){
+  if(KAM.base[e.id])return KAM.base[e.id];
+  try{const h=(await (await fetch('https://api.open-meteo.com/v1/forecast?latitude='+(+e.lat).toFixed(4)+'&longitude='+(+e.lng).toFixed(4)+'&hourly=wind_direction_10m,temperature_2m&past_days=92&forecast_days=2&timezone=Europe%2FBerlin')).json()).hourly;
+    const m={};h.time.forEach((t,i)=>{if(t.slice(11,13)==='21')m[t.slice(0,10)]={w:h.wind_direction_10m[i],t:h.temperature_2m[i]}});KAM.base[e.id]=m;return m}catch(x){return{}}
+}
+const mondBin=n=>{if(!window.SunCalc)return'';const f=SunCalc.getMoonIllumination(new Date(n+'T22:00')).fraction;return f<.25?'Neumond':f<.75?'Halbmond':'Vollmond'};
+const tempBin=t=>t==null?'':t<0?'unter 0 °C':t<5?'0–5 °C':t<10?'5–10 °C':t<15?'10–15 °C':'über 15 °C';
+function profil(treffer,N){
+  const h=Array(24).fill(0).map(()=>new Set());
+  treffer.forEach(v=>{const a=new Date(v.s),b=new Date(v.e||v.s);for(let d=new Date(a);d<=b;d=new Date(d.getTime()+36e5))h[d.getHours()].add(nacht(v.s))});
+  return h.map(s=>N?s.size/N:0);
+}
+function raten(treffer,N,base,keyFn){
+  const nB={},nT={},tn=new Set(treffer.map(v=>nacht(v.s)));
+  N.forEach(n=>{const k=keyFn(n,base[n]);if(!k)return;nB[k]=(nB[k]||0)+1;if(tn.has(n))nT[k]=(nT[k]||0)+1});
+  return Object.keys(nB).map(k=>({k,n:nB[k],r:(nT[k]||0)/nB[k]}));
+}
+const balken=(lbl,p,extra)=>'<div style="display:grid;grid-template-columns:5.5em minmax(0,1fr) 3.2em;gap:6px;align-items:center;margin:3px 0;font-size:14px"><span>'+lbl+'</span><div class="bar"><i style="width:'+Math.round(p*100)+'%"></i></div><span style="text-align:right">'+Math.round(p*100)+'%</span></div>'+(extra||'');
+function artChips(){const a=kArten();return'<div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">'+KART.map(k=>'<button class="'+(a.includes(k)?'':'sec')+'" data-ka="'+k+'" style="min-height:36px;padding:6px 10px;font-size:14px">'+k+'</button>').join('')+'</div>'}
+function bindChips(re){document.querySelectorAll('[data-ka]').forEach(b=>b.onclick=()=>{let a=kArten();const k=b.dataset.ka;a=a.includes(k)?a.filter(x=>x!==k):a.concat(k);if(!a.length)a=[k];lsSet('kam.arten',JSON.stringify(a));re()})}
+let kamTage=90;
+async function kamAuswertung(einrId){
+  const e=S.einr.find(x=>x.id===einrId);if(!e)return;
+  sheet('Kamera-Auswertung','<p>Lade Kameradaten …</p>');
+  try{if(KAM.rid!==rev().id||!KAM.stat.length)await kamLaden()}catch(x){return fehler(x)}
+  const arten=kArten(),{alle,treffer}=besuche(einrId,arten,kamTage),N=naechte(alle,kamTage);
+  if(!alle.length)return sheet('Kamera-Auswertung','<h2>'+esc(e.name)+'</h2><p>Noch keine Kameradaten. Prüfe, ob der Kamera-Name hier genau so heißt wie in SUPERSIM („'+esc(e.kameraName||'–')+'“) und ob das Kamera-Skript eingerichtet ist.</p>');
+  const base=await kamBasis(e),pr=profil(treffer,N.length),mx=Math.max(...pr,0.001);
+  const tn=new Set(treffer.map(v=>nacht(v.s))).size;
+  const wind=raten(treffer,N,base,(n,b)=>b?sektor(b.w):''),mond=raten(treffer,N,base,n=>mondBin(n)),temp=raten(treffer,N,base,(n,b)=>b?tempBin(b.t):'');
+  const ord=(arr,keys)=>keys.map(k=>arr.find(x=>x.k===k)).filter(Boolean);
+  sheet('Kamera-Auswertung','<h2>'+esc(e.name)+'</h2><div class="mut">'+N.length+' beobachtete Nächte · '+treffer.length+' Besuche · '+(kamTage)+' Tage</div>'+artChips()+
+  '<div class="row" style="margin-bottom:6px">'+[30,90,365].map(t=>'<button class="'+(t===kamTage?'':'sec')+'" data-kt="'+t+'" style="min-height:36px;padding:6px">'+t+' Tage</button>').join('')+'</div>'+
+  '<div class="card" style="border-left:6px solid var(--g)"><b>'+Math.round(tn/Math.max(1,N.length)*100)+' %</b> der Nächte kam '+esc(arten.join(' / '))+' an diese Kamera.</div>'+
+  '<h3>Wann? (Wahrscheinlichkeit je Uhrzeit)</h3>'+[17,18,19,20,21,22,23,0,1,2,3,4,5,6,7,8].map(h=>balken(pad(h)+' Uhr',pr[h])).join('')+
+  '<h3>Bei welchem Wind? (je Nacht, Wind um 21 Uhr)</h3>'+(wind.length?ord(wind,SEK).map(x=>balken('aus '+x.k,x.r,'')+'<div class="mut" style="font-size:12px;margin:-2px 0 4px 6.2em">'+x.n+' Nächte</div>').join(''):'<p class="mut">Noch keine Wetterdaten.</p>')+
+  '<h3>Mond</h3>'+ord(mond,['Neumond','Halbmond','Vollmond']).map(x=>balken(x.k,x.r)+'<div class="mut" style="font-size:12px;margin:-2px 0 4px 6.2em">'+x.n+' Nächte</div>').join('')+
+  '<h3>Temperatur (21 Uhr)</h3>'+ord(temp,['unter 0 °C','0–5 °C','5–10 °C','10–15 °C','über 15 °C']).map(x=>balken(x.k,x.r)+'<div class="mut" style="font-size:12px;margin:-2px 0 4px 6.2em">'+x.n+' Nächte</div>').join('')+
+  '<h3>Letzte Besuche</h3>'+treffer.slice(-12).reverse().map(v=>'<div class="card"><b>'+fmt(v.s)+(v.e&&v.e!==v.s?'–'+v.e.slice(11,16):'')+'</b> · '+Object.entries(v.t).filter(([a,n])=>n>0).map(([a,n])=>n+'× '+esc(a)).join(', ')+'<div class="mut">'+(v.w!=null?'Wind aus '+sektor(v.w)+' '+Math.round(v.ws||0)+' km/h · ':'')+(v.ct!=null?v.ct+' °C':'')+(v.q==='?'?' · unsicher':'')+'</div></div>').join('')+
+  '<p class="mut">Wahrscheinlichkeit = Anteil der beobachteten Nächte mit mindestens einem Besuch. Wind-, Mond- und Temperaturwerte basieren auf den letzten 92 Tagen. Wenige Nächte = wenig belastbar.</p>',()=>{
+    bindChips(()=>kamAuswertung(einrId));
+    document.querySelectorAll('[data-kt]').forEach(b=>b.onclick=()=>{kamTage=+b.dataset.kt;kamAuswertung(einrId)});
+  });
+}
+async function kamPruefen(){
+  sheet('Zu prüfen','<p>Lade …</p>');
+  try{await kamLaden()}catch(x){return fehler(x)}
+  if(!KAM.prue.length)return sheet('Zu prüfen','<h2>Alles geprüft</h2><p>Keine unsicheren Kamerafotos offen.</p>');
+  const p=KAM.prue[0],e=S.einr.find(x=>x.id===p.einrId);
+  const vs=Object.entries(p.vorschlag||{})[0]||['Wildschwein',1];
+  sheet('Zu prüfen','<h2>Was ist zu sehen?</h2><div class="mut">'+esc(e?e.name:p.kamera)+' · '+fmt(p.s)+' · noch '+KAM.prue.length+' offen</div>'+
+  (p.bild?'<img src="'+p.bild+'" alt="Kamerafoto" style="width:100%;border-radius:10px;margin:8px 0">':'<p class="mut">Bild zu groß für die Vorschau – bitte in SUPERSIM ansehen.</p>')+
+  (p.seissiger||p.hinweis?'<div class="mut">'+(p.seissiger?'Seissiger: „'+esc(p.seissiger)+'“ · ':'')+esc(p.hinweis||'')+'</div>':'')+
+  '<div class="grid2"><div><label>Wildart</label><select id="pA">'+KART.map(k=>'<option'+(k===vs[0]?' selected':'')+'>'+k+'</option>').join('')+'</select></div><div><label>Anzahl</label><input id="pN" type="number" inputmode="numeric" min="1" value="'+(vs[1]||1)+'"></div></div>'+
+  '<div class="row" style="margin-top:12px"><button class="sec" id="pNix">Nichts / Fehlauslösung</button><button id="pOk">Speichern</button></div><button class="sec" id="pSkip" style="width:100%;margin-top:8px">Später</button>',()=>{
+    const fertig=async t=>{try{
+      const ref=db.collection('kamstat').doc(p.bucket),d=await ref.get();
+      if(d.exists){const ev=(d.data().ev||[]).map(v=>v.pr===p.id?Object.assign({},v,{t,n:Object.values(t).reduce((a,b)=>a+b,0),q:'ok',pr:null}):v);await ref.update({ev})}
+      await db.collection('kamprue').doc(p.id).delete();toast('Gespeichert – Bild gelöscht');kamPruefen()}catch(x){fehler(x)}};
+    $('#pOk').onclick=()=>{const n=Math.max(1,+$('#pN').value||1);fertig({[$('#pA').value]:n})};
+    $('#pNix').onclick=()=>fertig({});
+    $('#pSkip').onclick=close;
+  });
+}
+async function empfehlung(){
+  const r=rev();sheet('Empfehlung','<p>Rechne …</p>');
+  try{if(KAM.rid!==r.id||!KAM.stat.length)await kamLaden()}catch(x){return fehler(x)}
+  const arten=kArten(),cams=S.einr.filter(e=>e.kamera),res=[];
+  let fc=null;try{const c=center(r);const h=(await (await fetch('https://api.open-meteo.com/v1/forecast?latitude='+c[0].toFixed(4)+'&longitude='+c[1].toFixed(4)+'&hourly=wind_direction_10m,wind_speed_10m,temperature_2m&forecast_days=2&timezone=Europe%2FBerlin')).json()).hourly;const i=h.time.indexOf(localISO(new Date()).slice(0,10)+'T21:00');if(i>=0)fc={w:h.wind_direction_10m[i],ws:h.wind_speed_10m[i],t:h.temperature_2m[i]}}catch(x){}
+  const heute=localISO(new Date()).slice(0,10);
+  for(const e of cams){
+    const {alle,treffer}=besuche(e.id,arten,92),N=naechte(alle,92);if(N.length<7)continue;
+    const base=await kamBasis(e),p0=new Set(treffer.map(v=>nacht(v.s))).size/N.length;
+    const f=(arr,k)=>{const x=arr.find(y=>y.k===k);return x&&x.n>=3&&p0>0?Math.min(1.6,Math.max(.5,x.r/p0)):1};
+    let p=p0;const why=[];
+    if(fc){const fw=f(raten(treffer,N,base,(n,b)=>b?sektor(b.w):''),sektor(fc.w));p*=fw;if(fw!==1)why.push('Wind aus '+sektor(fc.w)+(fw>1?' ↑':' ↓'));const ft=f(raten(treffer,N,base,(n,b)=>b?tempBin(b.t):''),tempBin(fc.t));p*=ft;if(ft!==1)why.push(tempBin(fc.t)+(ft>1?' ↑':' ↓'))}
+    const fm=f(raten(treffer,N,base,n=>mondBin(n)),mondBin(heute));p*=fm;if(fm!==1)why.push(mondBin(heute)+(fm>1?' ↑':' ↓'));
+    const pr=profil(treffer,N.length),mx=Math.max(...pr);let hs=[];if(mx>0){const hb=pr.indexOf(mx);hs=[hb];for(let d=1;d<12;d++){const h=(hb+d)%24;if(pr[h]>=mx*.6)hs.push(h);else break}for(let d=1;d<12;d++){const h=(hb-d+24)%24;if(pr[h]>=mx*.6)hs.unshift(h);else break}}
+    const sitze=fc?S.einr.filter(s=>SITZE.includes(s.typ)&&dist([e.lat,e.lng],[s.lat,s.lng])<300&&(s.wind||[]).includes(sektor(fc.w))).map(s=>s.name):[];
+    res.push({e,p:Math.min(.95,p),N:N.length,hs,why,sitze});
+  }
+  res.sort((a,b)=>b.p-a.p);
+  sheet('Empfehlung','<h2>Empfehlung für heute Abend</h2><div class="mut">'+esc(arten.join(' / '))+(fc?' · Vorhersage 21 Uhr: Wind aus '+sektor(fc.w)+' '+Math.round(fc.ws)+' km/h, '+Math.round(fc.t)+' °C':'')+' · '+mondBin(heute)+'</div>'+artChips()+
+  (res.length?res.map((x,i)=>'<div class="card" style="border-left:6px solid '+(i===0?'var(--ok)':'#c9c4b8')+'"><b>'+esc(x.e.name)+'</b> <span class="tag">'+Math.round(x.p*100)+' %</span><div>'+(x.hs.length?'am wahrscheinlichsten '+pad(x.hs[0])+'–'+pad((x.hs[x.hs.length-1]+1)%24)+' Uhr':'')+'</div><div class="mut">'+(x.why.length?x.why.join(' · ')+' · ':'')+x.N+' Nächte Daten</div>'+(x.sitze.length?'<div style="color:var(--ok);font-weight:600">Wind passt für: '+x.sitze.map(esc).join(', ')+'</div>':fc?'<div class="mut">Kein Sitz in der Nähe mit passendem Wind hinterlegt.</div>':'')+'<button class="sec" data-ke="'+esc(x.e.id)+'" style="width:100%;margin-top:6px">Details</button></div>').join(''):'<p>Noch zu wenig Kameradaten (mindestens 7 Nächte pro Kamera).</p>')+
+  '<p class="mut">Schätzung aus euren bisherigen Kamerabildern – keine Garantie. Pfeile zeigen, ob Wind, Temperatur oder Mond die Chance heute erhöhen (↑) oder senken (↓).</p>',()=>{
+    bindChips(empfehlung);document.querySelectorAll('[data-ke]').forEach(b=>b.onclick=()=>kamAuswertung(b.dataset.ke));
+  });
+}
+
 /* ---------- Abschuss erfassen (Sprache) ---------- */
 function parse(text){
   const t=' '+text.toLowerCase().replace(/[.,;:!?]/g,' ')+' ',r={},teile=(rev().teile||[]).map(x=>x.toLowerCase());
@@ -898,6 +1010,7 @@ function mehr(){
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
   sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(ADM()?' · Betreiber':S.admin?' · Betreiber-Modus aus':'')+'</div>'+
   '<button class="sec card" id="xJz" style="width:100%;text-align:left;display:block"><b>Jagdzeiten'+(r&&r.land?' '+esc(JZ[r.land].n):'')+'</b><div class="mut">Was ist heute freigegeben?</div></button>'+
+  (S.einr.some(e=>e.kamera)?'<h3>Wildkamera</h3><div class="list"><button class="sec card" id="xEmp" style="width:100%;text-align:left;display:block"><b>Empfehlung für heute</b><div class="mut">Wo und wann kommt das Wild heute am ehesten?</div></button><button class="sec card" id="xPr" style="width:100%;text-align:left;display:block"><b>Zu prüfen</b><div class="mut">Unsichere Kamerafotos bestätigen</div></button></div>':'')+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
   (canEdit()?'<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
   [['mitglieder','Mitglieder & Einladungen'],['land','Bundesland festlegen (für Jagdzeiten)'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
@@ -910,7 +1023,7 @@ function mehr(){
     document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>verw(b.dataset.a));
     $('#xExp').onclick=()=>{const d={revier:r,einrichtungen:S.einr,strecke:S.strecke,arbeiten:S.arbeiten,marker:S.marker,exportiert:new Date().toISOString()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='Sicherung_'+(r?r.name:'Revier')+'_'+localISO(new Date()).slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove()};
     $('#xOut').onclick=()=>{close();auth.signOut()};
-    $('#xJz').onclick=jagdzeiten;
+    $('#xJz').onclick=jagdzeiten;if($('#xEmp'))$('#xEmp').onclick=empfehlung;if($('#xPr'))$('#xPr').onclick=kamPruefen;
   });
 }
 async function verw(v){

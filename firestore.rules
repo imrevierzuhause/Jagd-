@@ -75,5 +75,16 @@ service cloud.firestore {
       allow create: if anlegen();
       allow update, delete: if lesen() && eigenOderVerant();
     }
+    // Wildkamera-Auswertung (geschrieben vom Kamera-Skript im Jagd-Google-Konto)
+    match /kamstat/{d} {
+      allow read: if betreiber() || lesen();
+      allow update: if betreiber() || (lesen() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ev']));
+      allow delete: if betreiber();
+    }
+    // Unsichere Kamerafotos zur Prüfung – werden nach der Prüfung gelöscht
+    match /kamprue/{d} {
+      allow read, delete: if betreiber() || lesen();
+      allow update: if betreiber();
+    }
   }
 }
