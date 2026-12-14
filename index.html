@@ -59,6 +59,7 @@ h3{font-size:17px;margin:18px 0 8px}
 .pin{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;border:3px solid #fff;box-shadow:0 1px 5px #0007;position:relative}
 .pin.wg{border-color:var(--ok);box-shadow:0 0 0 3px var(--ok),0 1px 5px #0007}
 .pin.wb{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad),0 1px 5px #0007}
+.pin .nr{position:absolute;left:30px;bottom:-6px;background:#5b605c;color:#fff;font-size:11px;font-weight:700;padding:1px 5px;border-radius:6px;border:1px solid #fff;white-space:nowrap}
 .pin .bel{position:absolute;top:-8px;right:-10px;background:var(--blue);color:#fff;font-size:9px;padding:1px 4px;border-radius:6px}
 .mk{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px #0007}
 .me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px #1f6feb40}
@@ -367,8 +368,8 @@ function draw(){
     (zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,zu,l.id)}
   for(const e of S.einr){
     const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
-    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+(ZUGANG.includes(e.typ)?';border-radius:6px':'')+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
-    L.marker([e.lat,e.lng],{icon:ic,title:e.name}).addTo(lay).on('click',()=>openEinr(e.id)).bindTooltip(esc(e.name),{direction:'top',offset:[0,-16]});
+    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+(ZUGANG.includes(e.typ)?';border-radius:6px':'')+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+(e.nr&&SITZE.includes(e.typ)?'<span class="nr">'+esc(e.nr)+'</span>':'')+'</div>'});
+    L.marker([e.lat,e.lng],{icon:ic,title:e.name}).addTo(lay).on('click',()=>openEinr(e.id)).bindTooltip(esc((e.nr&&SITZE.includes(e.typ)?'Nr. '+e.nr+' – ':'')+e.name),{direction:'top',offset:[0,-16]});
   }
   for(const m of S.marker){
     const t=MK[m.typ];if(!t)continue;
@@ -457,7 +458,7 @@ function openEinr(id){
   const e=S.einr.find(x=>x.id===id);if(!e)return;const t=TYPEN[e.typ]||{n:e.typ};
   const b=belegt(e),arb=S.arbeiten.filter(a=>a.einrId===id),st=S.strecke.filter(s=>s.einrId===id),wok=windOk(e);
   sheet(t.n,
-  '<h2>'+esc(e.name)+'</h2><div class="mut">'+esc(e.teil||'')+' · angelegt von '+esc(e.by)+'</div>'+
+  '<h2>'+(e.nr&&SITZE.includes(e.typ)?'<span class="tag" style="background:#5b605c;color:#fff;font-size:16px;vertical-align:middle">Nr. '+esc(e.nr)+'</span> ':'')+esc(e.name)+'</h2><div class="mut">'+(e.teil?esc(e.teil)+' · ':'')+'angelegt von '+esc(e.by)+'</div>'+
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
   (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||S.verant?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
@@ -485,11 +486,13 @@ function arbHtml(list){return list.length?list.map(a=>'<div class="card chk"><in
 function bindArb(re){document.querySelectorAll('[data-a]').forEach(c=>c.onchange=()=>{upd('arbeiten',c.dataset.a,c.checked?{doneBy:S.name,doneAt:new Date().toISOString()}:{doneBy:'',doneAt:''});later(re)})}
 function einrForm(e,pos){
   const isNew=!e;e=e||{name:'',typ:'kanzel',teil:(rev().teile||[])[0]||''};
-  sheet(isNew?'Neue Einrichtung':'Einrichtung ändern','<label>Name</label><input id="fN" value="'+esc(e.name)+'" placeholder="z. B. Kanzel Eichenkamp"><label>Typ</label><select id="fT">'+Object.entries(TYPEN).map(([k,t])=>'<option value="'+k+'"'+(k===e.typ?' selected':'')+'>'+t.n+'</option>').join('')+'</select><label>Revierteil</label><select id="fR">'+(rev().teile||[]).map(t=>'<option'+(t===e.teil?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class="row" style="margin-top:14px"><button class="sec" id="fNo">Abbrechen</button><button id="fOk">Speichern</button></div>',()=>{
+  sheet(isNew?'Neue Einrichtung':'Einrichtung ändern','<label>Name</label><input id="fN" value="'+esc(e.name)+'" placeholder="z. B. Kanzel Eichenkamp"><label>Typ</label><select id="fT">'+Object.entries(TYPEN).map(([k,t])=>'<option value="'+k+'"'+(k===e.typ?' selected':'')+'>'+t.n+'</option>').join('')+'</select><div id="fNrW"><label for="fNr">Nummer (optional, z. B. für Drückjagden)</label><input id="fNr" inputmode="numeric" value="'+esc(e.nr||'')+'" placeholder="leer = keine Nummer"></div><label>Revierteil</label><select id="fR">'+(rev().teile||[]).map(t=>'<option'+(t===e.teil?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select><div class="row" style="margin-top:14px"><button class="sec" id="fNo">Abbrechen</button><button id="fOk">Speichern</button></div>',()=>{
+    const nrv=()=>$('#fNrW').classList.toggle('hidden',!SITZE.includes($('#fT').value));nrv();$('#fT').onchange=nrv;
     $('#fNo').onclick=close;
-    $('#fOk').onclick=()=>{const n=$('#fN').value.trim();if(!n){toast('Bitte Namen eingeben');return}
-      if(isNew)neu('einr',{name:n,typ:$('#fT').value,teil:$('#fR').value,lat:pos.lat,lng:pos.lng,wind:[],notiz:''});
-      else upd('einr',e.id,{name:n,typ:$('#fT').value,teil:$('#fR').value,editBy:S.name,editAt:new Date().toISOString()});
+    $('#fOk').onclick=()=>{const n=$('#fN').value.trim(),nr=SITZE.includes($('#fT').value)?$('#fNr').value.trim():'';
+      if(nr&&S.einr.some(x=>x.id!==e.id&&x.nr===nr&&SITZE.includes(x.typ))){toast('Nummer '+nr+' ist schon vergeben');return}if(!n){toast('Bitte Namen eingeben');return}
+      if(isNew)neu('einr',{name:n,nr,typ:$('#fT').value,teil:$('#fR').value,lat:pos.lat,lng:pos.lng,wind:[],notiz:''});
+      else upd('einr',e.id,{name:n,nr,typ:$('#fT').value,teil:$('#fR').value,editBy:S.name,editAt:new Date().toISOString()});
       close();toast('Gespeichert')};
   });
 }
@@ -572,6 +575,7 @@ function parse(text){
   let best=null,bs=0;
   for(const e of einrOf().filter(x=>!ZUGANG.includes(x.typ))){const n=e.name.toLowerCase();let s=t.includes(n)?10:0;
     n.split(/\s+/).filter(w=>w.length>2&&!teile.includes(w)).forEach(w=>{if(t.includes(w))s+=TYPEN[e.typ]&&w===TYPEN[e.typ].n.toLowerCase()?0.5:(/^\d+$/.test(w)?1.5:2)});
+    if(e.nr){const re=new RegExp('(nummer|nr|stand|sitz|bock|kanzel|leiter|hochsitz)\\s*'+String(e.nr).replace(/[^0-9a-z]/gi,'')+'(\\s|$)');if(re.test(t))s+=10}
     if(s>bs){bs=s;best=e}}
   if(best&&bs>=2)r.einrId=best.id;
   for(const tl of rev().teile||[])if(t.includes(tl.toLowerCase()))r.teil=tl;
@@ -599,7 +603,7 @@ function erfassen(pre){
   (hasSR?'':'<p class="mut">Dieser Browser hat keine eingebaute Spracherkennung. Tippe ins Feld oben und nutze das Mikrofon der Tastatur.</p>')+
   '<h3>Prüfen & ergänzen</h3>'+
   '<label>Datum / Uhrzeit</label><input id="xD" type="datetime-local" value="'+localISO(new Date())+'">'+
-  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().filter(e=>!ZUGANG.includes(e.typ)).slice().sort((a,b)=>a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+esc(e.name)+'</option>').join('')+'</select>'+
+  '<label>Einrichtung</label><select id="xE"><option value="">– ohne / frei –</option>'+einrOf().filter(e=>!ZUGANG.includes(e.typ)).slice().sort((a,b)=>((+a.nr||1e9)-(+b.nr||1e9))||a.name.localeCompare(b.name)).map(e=>'<option value="'+esc(e.id)+'">'+(e.nr?'Nr. '+esc(e.nr)+' – ':'')+esc(e.name)+'</option>').join('')+'</select>'+
   '<label>Revierteil</label><select id="xT">'+(rev().teile||[]).map(t=>'<option>'+esc(t)+'</option>').join('')+'</select>'+
   '<div class="grid2"><div><label>Wildart</label><select id="xW">'+Object.keys(WILD).map(w=>'<option>'+w+'</option>').join('')+'</select></div><div><label>Bezeichnung</label><select id="xB"></select></div></div>'+
   '<div class="grid2"><div><label>Geschlecht</label><select id="xG"><option value="m">männlich</option><option value="w">weiblich</option><option value="?">unbekannt</option></select></div><div><label>Altersklasse</label><input id="xA"></div></div>'+
