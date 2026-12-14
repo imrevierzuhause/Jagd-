@@ -60,6 +60,7 @@ h3{font-size:17px;margin:18px 0 8px}
 .pin.wg{border-color:var(--ok);box-shadow:0 0 0 3px var(--ok),0 1px 5px #0007}
 .pin.wb{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad),0 1px 5px #0007}
 .pin .nr{position:absolute;left:30px;bottom:-6px;background:#5b605c;color:#fff;font-size:11px;font-weight:700;padding:1px 5px;border-radius:6px;border:1px solid #fff;white-space:nowrap}
+.pin .cam{position:absolute;left:-6px;top:-6px;width:14px;height:14px;border-radius:50%;background:#2a4d6e;border:2px solid #fff}
 .pin .bel{position:absolute;top:-8px;right:-10px;background:var(--blue);color:#fff;font-size:9px;padding:1px 4px;border-radius:6px}
 .mk{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:14px;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px #0007}
 .me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 6px #1f6feb40}
@@ -403,7 +404,7 @@ function draw(){
     (zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,zu,l.id)}
   for(const e of S.einr){
     const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
-    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+(ZUGANG.includes(e.typ)?';border-radius:6px':'')+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+(e.nr&&SITZE.includes(e.typ)?'<span class="nr">'+esc(e.nr)+'</span>':'')+'</div>'});
+    const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+(ZUGANG.includes(e.typ)?';border-radius:6px':'')+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+(e.nr&&SITZE.includes(e.typ)?'<span class="nr">'+esc(e.nr)+'</span>':'')+(e.kamera?'<span class="cam" title="Wildkamera"></span>':'')+'</div>'});
     L.marker([e.lat,e.lng],{icon:ic,title:e.name}).addTo(lay).on('click',()=>openEinr(e.id)).bindTooltip(esc((e.nr&&SITZE.includes(e.typ)?'Nr. '+e.nr+' – ':'')+e.name),{direction:'top',offset:[0,-16]});
   }
   for(const m of S.marker){
@@ -540,6 +541,7 @@ function openEinr(id){
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
   (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||canEdit()?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
+  (ZUGANG.includes(e.typ)?'':'<h3>Wildkamera</h3><label class="chk" style="color:var(--ink)"><input type="checkbox" id="eCam"'+(e.kamera?' checked':'')+(canEdit()?'':' disabled')+'> Hier hängt eine Wildkamera</label>'+(e.kamera?'<label for="eCamN">Name der Kamera in SUPERSIM (für die automatische Zuordnung der Fotos)</label><input id="eCamN" value="'+esc(e.kameraName||'')+'" placeholder="z. B. Kirrung Erlen'+'"'+(canEdit()?'':' disabled')+'>':'')+(canEdit()?'':'<div class="mut">Ändern nur durch Verantwortliche.</div>'))+
   '<h3>Notizen</h3><textarea id="eNotiz" placeholder="'+(e.typ==='kamera'?'z. B. Modell, Blickrichtung, Akku/SD-Karte gewechselt am …':ZUGANG.includes(e.typ)?'z. B. Schlüssel bei …, wer hat Zugang, Öffnungshinweise':'z. B. Schussfeld, Zugang, Besonderheiten')+'">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st))+
   '<h3>Arbeiten</h3><div>'+arbHtml(arb)+'</div><div class="row"><input id="aNew" placeholder="z. B. Leiter morsch"><button id="aAdd" style="flex:0 0 auto">+</button></div>'+
@@ -551,6 +553,8 @@ function openEinr(id){
     $('#eSave').onclick=()=>{sv();toast('Gespeichert');close()};
     document.querySelectorAll('.winds input').forEach(i=>i.onchange=sv);
     if($('#eShot'))$('#eShot').onclick=()=>{sv();erfassen({einrId:id})};
+    if($('#eCam')&&canEdit())$('#eCam').onchange=ev=>{upd('einr',id,{kamera:ev.target.checked,editBy:S.name,editAt:new Date().toISOString()});later(()=>openEinr(id))};
+    if($('#eCamN')&&canEdit())$('#eCamN').onchange=ev=>{upd('einr',id,{kameraName:ev.target.value.trim(),editBy:S.name,editAt:new Date().toISOString()});toast('Kamera-Name gespeichert')};
     $('#aAdd').onclick=()=>{const v=$('#aNew').value.trim();if(!v)return;neu('arbeiten',{einrId:id,text:v,doneBy:'',doneAt:''});later(()=>openEinr(id))};
     bindArb(()=>openEinr(id));
     if($('#bSet'))$('#bSet').onclick=()=>{const [h,m]=$('#bBis').value.split(':').map(Number);const d=new Date();d.setHours(h,m,0,0);if(d<new Date())d.setDate(d.getDate()+1);neu('belegung',{einrId:id,bis:d.toISOString()});later(()=>openEinr(id));toast('Für alle als belegt markiert')};
