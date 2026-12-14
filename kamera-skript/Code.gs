@@ -8,6 +8,7 @@ const FS = 'https://firestore.googleapis.com/v1/projects/' + PROJEKT + '/databas
 const LABEL = 'Revier-App verarbeitet';
 const BESUCH_MIN = 10;          // Fotos innerhalb von 10 Minuten = ein Besuch
 const SICHER_AB = 0.7;          // darunter: Foto zur Prüfung in die App
+const KI_PRO_BESUCH = 3;        // höchstens so viele KI-Abfragen pro Besuch (spart Gratis-Kontingent)
 const ARTEN = ['Wildschwein','Reh','Rothirsch','Damhirsch','Fuchs','Dachs','Waschbär','Marderhund','Marder','Feldhase','Wildkaninchen','Katze','Hund','Mensch','Fahrzeug','Vogel','Sonstiges'];
 
 /** Einmal von Hand ausführen: legt den 10-Minuten-Takt an. */
@@ -38,6 +39,15 @@ function einFoto(m, kameras, key) {
   const att = m.getAttachments().find(a => /^image\//.test(a.getContentType()));
   if (!name || !att) return;
   const k = kameras[name.toLowerCase()] || null;
+  // Spar-Modus: läuft schon ein Besuch mit genug KI-Abfragen, Foto nur dem Besuch zurechnen
+  const vorab = Utilities.formatDate(m.getDate(), 'Europe/Berlin', "yyyy-MM-dd'T'HH:mm:ss");
+  const vb = (k ? k.revierId : 'ohne') + '_' + (k ? k.einrId : name.replace(/[^\w-]/g, '_')) + '_' + vorab.slice(0, 7);
+  const vd = holeDoc('kamstat/' + vb), vl = vd && vd.ev && vd.ev.length ? vd.ev[vd.ev.length - 1] : null;
+  if (vl && minuten(vl.e, vorab.slice(0, 16)) >= 0 && minuten(vl.e, vorab.slice(0, 16)) <= BESUCH_MIN + 2 && (vl.kc || 1) >= KI_PRO_BESUCH) {
+    vl.e = vorab.slice(0, 16);
+    schreibeDoc('kamstat/' + vb, { revierId: vd.revierId, einrId: vd.einrId, kamera: name, monat: vd.monat, ev: vd.ev });
+    return;
+  }
   let ki = null;
   try { ki = frageKI(key, att); } catch (e) { console.warn('KI-Fehler: ' + e); }
   const zeit = (ki && ki.zeit) || Utilities.formatDate(m.getDate(), 'Europe/Berlin', "yyyy-MM-dd'T'HH:mm:ss");
@@ -64,6 +74,7 @@ function einFoto(m, kameras, key) {
     Object.keys(ev.t).forEach(a => letzter.t[a] = Math.max(letzter.t[a] || 0, ev.t[a]));
     letzter.n = Object.values(letzter.t).reduce((a, b) => a + b, 0);
     letzter.e = ev.s;
+    letzter.kc = (letzter.kc || 1) + 1;
     if (letzter.q === '?' && ev.q === 'auto') letzter.q = 'auto';
     idx = liste.length - 1;
   } else { liste.push(ev); idx = liste.length - 1; }
