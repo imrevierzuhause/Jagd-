@@ -261,12 +261,14 @@ auth.onAuthStateChanged(u=>{
 /* ---------- Echtzeit-Daten ---------- */
 let unsubR=null,unsub=[],unsubE=null;
 const rolle=()=>{const r=rev();return r?((r.rollen||{})[S.uid]||''):''};
-const canEdit=()=>S.admin||rolle()==='verant';
+const ADM=()=>S.admin&&lsGet('betreiber.aus')!=='1';
+const canEdit=()=>ADM()||rolle()==='verant';
+function betrModus(){const aus=lsGet('betreiber.aus')==='1';lsSet('betreiber.aus',aus?'0':'1');close();toast(aus?'Betreiber-Modus an – du siehst alle Reviere':'Betreiber-Modus aus – du siehst nur deine Reviere mit deiner Rolle');S.cur=lsGet('revier.cur');listenReviere()}
 const ROLLE={verant:'Verantwortlicher',jaeger:'Jäger'};
 function unsubAll(){if(unsubE)unsubE();unsubE=null;if(unsubR)unsubR();unsubR=null;unsub.forEach(f=>f());unsub=[]}
 function listenReviere(){
   if(unsubR)unsubR();
-  const q0=S.admin?db.collection('reviere'):db.collection('reviere').where('mitglieder','array-contains',S.uid);
+  const q0=ADM()?db.collection('reviere'):db.collection('reviere').where('mitglieder','array-contains',S.uid);
   unsubR=q0.onSnapshot(q=>{
     S.reviere=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>a.name.localeCompare(b.name));
     const first=!rev()||rev().id!==S.cur;
@@ -293,6 +295,7 @@ function zeigeEinl(){
 }
 function ohneRevier(){
   if(S.einl.length)return zeigeEinl();
+  if(S.admin&&!ADM())return sheet('Keine Reviere','<h2>Keine eigenen Reviere</h2><p>Der Betreiber-Modus ist aus und du bist in keinem Revier Mitglied.</p><button id="bmA" style="width:100%">Betreiber-Modus einschalten</button>',()=>{$('#bmA').onclick=betrModus});
   if(!S.admin){sheet('Noch kein Revier','<h2>Noch kein Revier</h2><p>Du bist noch in keinem Revier. Bitte den Verantwortlichen deines Reviers, dich mit deiner E-Mail-Adresse <b>'+esc(S.email)+'</b> einzuladen. Die Einladung erscheint dann hier automatisch.</p><button class="sec" id="rV" style="width:100%">Betreiber-Freischaltung</button>',()=>{$('#rV').onclick=betreiber});return}
   neuesRevier(true);
 }
@@ -514,8 +517,8 @@ function ask(title,text,fields,ok){
   });
 }
 function needAdmin(cb){if(canEdit())return cb();toast('Nur für Verantwortliche dieses Reviers')}
-$('#userBtn').onclick=()=>sheet('Konto','<h2>'+esc(S.name)+'</h2><div class="mut">'+esc(S.email)+(S.admin?' · Betreiber':'')+(rolle()?' · '+ROLLE[rolle()]+' in '+esc(rev().name):'')+'</div><label for="uN">Anzeigename</label><input id="uN" value="'+esc(S.name)+'"><div class="row" style="margin-top:12px"><button id="uSave">Speichern</button><button class="sec" id="uOut">Abmelden</button></div>'+(S.admin?'':'<button class="lnk" id="uAdm" style="background:none;color:var(--mut);font-weight:400;width:100%">Betreiber-Freischaltung</button>'),()=>{
-  if($('#uAdm'))$('#uAdm').onclick=betreiber;
+$('#userBtn').onclick=()=>sheet('Konto','<h2>'+esc(S.name)+'</h2><div class="mut">'+esc(S.email)+(ADM()?' · Betreiber':'')+(rolle()?' · '+ROLLE[rolle()]+' in '+esc(rev().name):'')+'</div><label for="uN">Anzeigename</label><input id="uN" value="'+esc(S.name)+'"><div class="row" style="margin-top:12px"><button id="uSave">Speichern</button><button class="sec" id="uOut">Abmelden</button></div>'+(S.admin?'<button class="sec" id="uBm" style="width:100%;margin-top:8px">Betreiber-Modus '+(ADM()?'ausschalten':'einschalten')+'</button>':'<button class="lnk" id="uAdm" style="background:none;color:var(--mut);font-weight:400;width:100%">Betreiber-Freischaltung</button>'),()=>{
+  if($('#uAdm'))$('#uAdm').onclick=betreiber;if($('#uBm'))$('#uBm').onclick=betrModus;
   $('#uSave').onclick=()=>{const n=$('#uN').value.trim();if(!n)return;S.name=n;db.collection('users').doc(S.uid).set({name:n},{merge:true}).catch(fehler);auth.currentUser.updateProfile({displayName:n});draw();close();toast('Gespeichert')};
   $('#uOut').onclick=()=>{close();auth.signOut()};
 });
@@ -766,11 +769,11 @@ function arbeiten(){
 function mehr(){
   const r=rev();
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
-  sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(S.admin?' · Betreiber':'')+'</div>'+
+  sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(ADM()?' · Betreiber':S.admin?' · Betreiber-Modus aus':'')+'</div>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
   (canEdit()?'<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
   [['mitglieder','Mitglieder & Einladungen'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
-  (S.admin?'<h3>Betreiber</h3><div class="list">'+[['neu','Neues Revier anlegen'],['codes','Betreiber-Passwort ändern']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-a="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
+  (S.admin?'<h3>Betreiber</h3><div class="list">'+(ADM()?[['neu','Neues Revier anlegen'],['codes','Betreiber-Passwort ändern'],['modus','Betreiber-Modus ausschalten']]:[['modus','Betreiber-Modus einschalten']]).map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-a="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
   '<h3>Datensicherung</h3><button class="sec" id="xExp" style="width:100%">Alle Daten dieses Reviers herunterladen</button>'+
   '<p class="mut">Daten liegen in der gemeinsamen Datenbank (Firebase, Frankfurt) und werden bei schlechtem Empfang später automatisch abgeglichen.</p>'+
   '<button class="sec" id="xOut" style="width:100%">Abmelden</button>',()=>{
@@ -783,7 +786,7 @@ function mehr(){
 }
 async function verw(v){
   const r=rev();
-  if(!r&&v!=='neu'&&v!=='codes')return toast('Noch kein Revier');
+  if(!r&&v!=='neu'&&v!=='codes'&&v!=='modus')return toast('Noch kein Revier');
   if(v==='teile')ask('Revierteile','Mit Komma trennen.',[{l:'Revierteile',v:(r.teile||[]).join(', ')}],x=>{let t=x[0].split(',').map(s=>s.trim()).filter(Boolean);if(!t.length)t=['Revier'];upd('reviere',r.id,{teile:t});close();toast('Gespeichert')});
   else if(v==='soll'){const ws=['Rehwild','Schwarzwild','Damwild','Rotwild','Fuchs'];ask('Abschussplan','Soll je Wildart für das laufende Jagdjahr (leer = kein Plan).',ws.map(w=>({l:w,t:'number',v:(r.soll||{})[w]||''})),x=>{const s={};ws.forEach((w,i)=>{if(x[i])s[w]=+x[i]});upd('reviere',r.id,{soll:s});close();toast('Gespeichert')})}
   else if(v==='grenze')linieWahl();
@@ -791,6 +794,7 @@ async function verw(v){
   else if(v==='grenzeDel')sheet('Grenze löschen?','<p>Die eingezeichnete Grenze von „'+esc(r.name)+'“ entfernen? Einrichtungen und Strecke bleiben erhalten.</p><div class="row"><button class="sec" id="gdNo">Abbrechen</button><button class="warn" id="gdYes">Löschen</button></div>',()=>{$('#gdNo').onclick=mehr;$('#gdYes').onclick=()=>{upd('reviere',r.id,{grenze:[]});close();toast('Grenze gelöscht')}});
   else if(v==='codes')ask('Betreiber-Passwort ändern','Das Passwort für die Betreiber-Freischaltung.',[{l:'Neues Betreiber-Passwort',t:'password'}],x=>{if(x[0].length<6)return toast('Mindestens 6 Zeichen');db.collection('geheim').doc('zugang').set({verantwortlich:x[0]},{merge:true}).then(()=>toast('Geändert')).catch(fehler);close()});
   else if(v==='neu')neuesRevier(false);
+  else if(v==='modus')betrModus();
   else if(v==='bsp'){const b=S.einr.filter(e=>e.notiz==='Beispiel');sheet('Beispiele löschen?','<p>'+b.length+' Beispiel-Einrichtungen (Notiz „Beispiel“) löschen? Selbst angelegte bleiben.</p><div class="row"><button class="sec" id="bNo">Abbrechen</button><button class="warn" id="bYes">Löschen</button></div>',()=>{$('#bNo').onclick=mehr;$('#bYes').onclick=()=>{const bt=db.batch();b.forEach(e=>bt.delete(db.collection('einr').doc(e.id)));bt.commit().catch(fehler);close();toast('Gelöscht')}})}
   else if(v==='mitglieder'){
     sheet('Mitglieder','<p>Lade …</p>');
@@ -802,7 +806,7 @@ async function verw(v){
       const ein=eq.docs.map(d=>Object.assign({id:d.id},d.data()));
       sheet('Mitglieder','<h2>Mitglieder in „'+esc(r.name)+'“</h2><p class="mut">Verantwortliche verwalten das Revier komplett selbst: Einrichtungen, Grenzen, Mitglieder. Jäger sehen alles, tragen Abschüsse, Sichtungen und Arbeiten ein.</p>'+
       ls.map(u=>'<div class="card"><b>'+esc(u.name)+'</b><div class="mut">'+esc(u.email)+'</div><div class="row" style="margin-top:6px"><select data-rl="'+esc(u.uid)+'" aria-label="Rolle"><option value="jaeger"'+(u.rolle==='jaeger'?' selected':'')+'>Jäger</option><option value="verant"'+(u.rolle==='verant'?' selected':'')+'>Verantwortlicher</option></select><button class="warn" data-rm="'+esc(u.uid)+'" style="flex:0 0 auto">Entfernen</button></div></div>').join('')+
-      (S.admin&&!rr[S.uid]?'<button class="sec" id="iSelf" style="width:100%;margin-top:8px">Mich selbst als Jäger eintragen</button>':'')+
+      (ADM()&&!rr[S.uid]?'<button class="sec" id="iSelf" style="width:100%;margin-top:8px">Mich selbst als Jäger eintragen</button>':'')+
       '<h3>Jemanden einladen</h3><p class="mut">Die Person erstellt in der App ein Konto mit genau dieser E-Mail-Adresse und bestätigt sie. Dann erscheint die Einladung automatisch.</p><label for="iM">E-Mail-Adresse</label><input id="iM" type="email" inputmode="email"><label for="iR">Rolle</label><select id="iR"><option value="jaeger">Jäger</option><option value="verant">Verantwortlicher</option></select><button id="iGo" style="width:100%;margin-top:10px">Einladen</button>'+
       (ein.length?'<h3>Offene Einladungen</h3>'+ein.map(x=>'<div class="card row" style="align-items:center"><div>'+esc(x.email)+'<div class="mut">'+(ROLLE[x.rolle]||'')+' · von '+esc(x.by)+'</div></div><button class="sec" data-ed="'+esc(x.id)+'" style="flex:0 0 auto">Zurückziehen</button></div>').join(''):'')+
       '<p class="mut" style="margin-top:14px">App-Link für Eingeladene: imrevierzuhause.github.io/Jagd-/</p>',()=>{
