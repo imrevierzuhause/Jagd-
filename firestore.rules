@@ -3,44 +3,56 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function angemeldet() { return request.auth != null; }
     function uid() { return request.auth.uid; }
-    function geheim() { return get(/databases/$(database)/documents/geheim/zugang).data; }
-    function mitglied() { return angemeldet() && exists(/databases/$(database)/documents/beitritt/$(uid())); }
-    function verantwortlich() { return mitglied() && exists(/databases/$(database)/documents/freischalten/$(uid())); }
-    // Zugang zu einem Revier: Verantwortliche immer, Jäger nur wenn zugeordnet
-    function revier(rid) { return verantwortlich() || (mitglied() &&
-      uid() in get(/databases/$(database)/documents/reviere/$(rid)).data.get('mitglieder', [])); }
-    function lesen() { return revier(resource.data.revierId); }
-    function anlegen() { return revier(request.resource.data.revierId) && request.resource.data.byUid == uid(); }
-    function eigenOderVerant() { return resource.data.byUid == uid() || verantwortlich(); }
+    function verifiziert() { return angemeldet() && request.auth.token.email_verified == true; }
+    function meineMail() { return request.auth.token.email.lower(); }
+    // Betreiber der App: legt Reviere an, sieht alle Reviere
+    function betreiber() { return verifiziert() && exists(/databases/$(database)/documents/freischalten/$(uid())); }
+    function rolle(rid) { return get(/databases/$(database)/documents/reviere/$(rid)).data.get('rollen', {}).get(uid(), ''); }
+    // Zugang zu einem Revier: Betreiber oder Mitglied (Jäger/Verantwortlicher)
+    function zugang(rid) { return betreiber() || (verifiziert() && rolle(rid) in ['verant', 'jaeger']); }
+    // Verwalten eines Reviers: Betreiber oder Verantwortlicher dieses Reviers
+    function verant(rid) { return betreiber() || (verifiziert() && rolle(rid) == 'verant'); }
+    function lesen() { return zugang(resource.data.revierId); }
+    function anlegen() { return zugang(request.resource.data.revierId) && request.resource.data.byUid == uid(); }
+    function eigenOderVerant() { return resource.data.byUid == uid() || verant(resource.data.revierId); }
 
-    // Beitrittscode und Verantwortlichen-Passwort: niemand kann sie lesen
+    // Betreiber-Passwort: niemand kann es lesen
     match /geheim/{d} {
       allow read: if false;
-      allow write: if verantwortlich();
-    }
-    match /beitritt/{u} {
-      allow read: if angemeldet() && (u == uid() || verantwortlich());
-      allow create: if angemeldet() && u == uid() && request.resource.data.code == geheim().beitrittscode;
-      allow delete: if verantwortlich();
+      allow write: if betreiber();
     }
     match /freischalten/{u} {
-      allow read: if angemeldet() && (u == uid() || verantwortlich());
-      allow create: if mitglied() && u == uid() && request.resource.data.pw == geheim().verantwortlich;
-      allow delete: if verantwortlich() || (angemeldet() && u == uid());
+      allow read: if angemeldet() && (u == uid() || betreiber());
+      allow create: if verifiziert() && u == uid() && request.resource.data.pw == get(/databases/$(database)/documents/geheim/zugang).data.verantwortlich;
+      allow delete: if betreiber();
     }
     match /users/{u} {
-      allow read: if mitglied() || (angemeldet() && u == uid());
+      allow read: if angemeldet();
       allow write: if angemeldet() && u == uid();
     }
-    match /reviere/{d} {
-      allow read: if verantwortlich() || (mitglied() && uid() in resource.data.get('mitglieder', []));
-      allow write: if verantwortlich();
+    // Einladungen: von Verantwortlichen an eine E-Mail-Adresse
+    match /einladungen/{id} {
+      allow read, delete: if verifiziert() && (resource.data.email == meineMail() || verant(resource.data.rid));
+      allow create: if verant(request.resource.data.rid) && id == request.resource.data.rid + '_' + request.resource.data.email;
     }
-    // Einrichtungen: anlegen/löschen/verschieben nur Verantwortliche, Wind & Notizen alle mit Revierzugang
+    match /reviere/{d} {
+      allow read: if betreiber() || (verifiziert() && uid() in resource.data.get('mitglieder', []));
+      allow create, delete: if betreiber();
+      // Verantwortliche verwalten alles; Eingeladene dürfen nur sich selbst mit der eingeladenen Rolle eintragen
+      allow update: if verant(d) || (verifiziert() &&
+        exists(/databases/$(database)/documents/einladungen/$(d + '_' + meineMail())) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mitglieder', 'rollen']) &&
+        request.resource.data.rollen.diff(resource.data.get('rollen', {})).affectedKeys().hasOnly([uid()]) &&
+        request.resource.data.rollen[uid()] == get(/databases/$(database)/documents/einladungen/$(d + '_' + meineMail())).data.rolle &&
+        request.resource.data.mitglieder.hasAll(resource.data.get('mitglieder', [])) &&
+        request.resource.data.mitglieder.toSet().difference(resource.data.get('mitglieder', []).toSet()).hasOnly([uid()]));
+    }
+    // Einrichtungen: anlegen/löschen/verschieben nur Verantwortliche, Wind & Notizen alle Mitglieder
     match /einr/{d} {
       allow read: if lesen();
-      allow create, delete: if verantwortlich();
-      allow update: if verantwortlich() || (lesen() &&
+      allow create: if verant(request.resource.data.revierId);
+      allow delete: if verant(resource.data.revierId);
+      allow update: if verant(resource.data.revierId) || (lesen() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wind', 'notiz', 'editBy', 'editAt']));
     }
     match /strecke/{d} {

@@ -194,7 +194,7 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2800)}
 
 /* ---------- Zustand ---------- */
-const S={uid:null,name:'',email:'',member:false,verant:false,reviere:[],cur:lsGet('revier.cur'),einr:[],strecke:[],arbeiten:[],belegung:[],marker:[]};
+const S={admin:false,einl:[],uid:null,name:'',email:'',member:false,verant:false,reviere:[],cur:lsGet('revier.cur'),einr:[],strecke:[],arbeiten:[],belegung:[],marker:[]};
 const COLS5=['einr','strecke','arbeiten','belegung','marker'];
 const rev=()=>S.reviere.find(r=>r.id===S.cur)||S.reviere[0]||null;
 const grenze=r=>(r&&r.grenze||[]).map(p=>[p.lat,p.lng]);
@@ -231,39 +231,42 @@ function loginView(mode){
     }catch(e){registering=false;$('#lErr').textContent=aerr(e)}
   };
 }
-function codeView(){
-  $('#loginBox').innerHTML='<h2>Beitrittscode</h2><p>Hallo '+esc(S.name)+'! Gib den Beitrittscode ein, den du vom Revier-Verantwortlichen bekommen hast. Das ist nur einmal nötig.</p><label for="cC">Beitrittscode</label><input id="cC" autocomplete="off"><div class="err" id="cErr"></div><button id="cGo">Beitreten</button><button class="lnk" id="cOut">Abmelden</button>';
-  $('#cOut').onclick=()=>auth.signOut();
-  $('#cGo').onclick=async()=>{try{await db.collection('beitritt').doc(S.uid).set({code:$('#cC').value.trim(),name:S.name,email:S.email,at:new Date().toISOString()});S.member=true;await enter()}catch(e){$('#cErr').textContent=e.code==='permission-denied'?'Code falsch.':(e.message||e)}};
+function verifyView(u){
+  $('#loginBox').innerHTML='<h2>E-Mail bestätigen</h2><p>Hallo '+esc(S.name)+'! Wir haben dir eine E-Mail an <b>'+esc(u.email)+'</b> geschickt. Klicke auf den Link darin (ggf. im Spam-Ordner nachsehen) und dann hier auf „Ich habe bestätigt“.</p><p class="mut">Das schützt euer Revier: Einladungen gehen nur an bestätigte E-Mail-Adressen.</p><div class="err" id="vErr"></div><button id="vOk">Ich habe bestätigt</button><button class="lnk" id="vRe">E-Mail erneut senden</button><button class="lnk" id="vOut">Abmelden</button>';
+  $('#vOut').onclick=()=>auth.signOut();
+  $('#vRe').onclick=()=>u.sendEmailVerification().then(()=>toast('E-Mail verschickt')).catch(e=>$('#vErr').textContent=aerr(e));
+  $('#vOk').onclick=async()=>{await auth.currentUser.reload();if(auth.currentUser.emailVerified){await auth.currentUser.getIdToken(true);enter()}else $('#vErr').textContent='Noch nicht bestätigt. Bitte den Link in der E-Mail anklicken.'};
 }
 async function start(u){
-  S.uid=u.uid;S.email=u.email;S.name=S.name||u.displayName||u.email;
+  S.uid=u.uid;S.email=(u.email||'').toLowerCase();S.name=S.name||u.displayName||u.email;
   $('#loginBox').innerHTML='<p>Prüfe Zugang …</p>';
   try{
     const ud=await db.collection('users').doc(u.uid).get();
     if(ud.exists&&ud.data().name)S.name=ud.data().name;else await db.collection('users').doc(u.uid).set({name:S.name,email:S.email,at:new Date().toISOString()},{merge:true});
-    const b=await db.collection('beitritt').doc(u.uid).get();S.member=b.exists;
-  }catch(e){S.member=false}
-  if(!S.member)return codeView();
+  }catch(e){}
+  if(!u.emailVerified){if(!u._sent){u._sent=1;try{await u.sendEmailVerification()}catch(e){}}return verifyView(u)}
   await enter();
 }
 async function enter(){
-  try{const f=await db.collection('freischalten').doc(S.uid).get();S.verant=f.exists}catch(e){S.verant=false}
+  try{const f=await db.collection('freischalten').doc(S.uid).get();S.admin=f.exists}catch(e){S.admin=false}
   $('#login').classList.add('hidden');
   $('#userBtn').textContent=S.name;
-  listenReviere();
+  listenReviere();listenEinl();
 }
 auth.onAuthStateChanged(u=>{
   if(u){if(!registering)start(u)}
-  else{unsubAll();Object.assign(S,{uid:null,member:false,verant:false,reviere:[],einr:[],strecke:[],arbeiten:[],belegung:[],marker:[]});$('#login').classList.remove('hidden');loginView('');}
+  else{unsubAll();Object.assign(S,{uid:null,admin:false,einl:[],reviere:[],einr:[],strecke:[],arbeiten:[],belegung:[],marker:[]});$('#login').classList.remove('hidden');loginView('');}
 });
 
 /* ---------- Echtzeit-Daten ---------- */
-let unsubR=null,unsub=[];
-function unsubAll(){if(unsubR)unsubR();unsubR=null;unsub.forEach(f=>f());unsub=[]}
+let unsubR=null,unsub=[],unsubE=null;
+const rolle=()=>{const r=rev();return r?((r.rollen||{})[S.uid]||''):''};
+const canEdit=()=>S.admin||rolle()==='verant';
+const ROLLE={verant:'Verantwortlicher',jaeger:'Jäger'};
+function unsubAll(){if(unsubE)unsubE();unsubE=null;if(unsubR)unsubR();unsubR=null;unsub.forEach(f=>f());unsub=[]}
 function listenReviere(){
   if(unsubR)unsubR();
-  const q0=S.verant?db.collection('reviere'):db.collection('reviere').where('mitglieder','array-contains',S.uid);
+  const q0=S.admin?db.collection('reviere'):db.collection('reviere').where('mitglieder','array-contains',S.uid);
   unsubR=q0.onSnapshot(q=>{
     S.reviere=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>a.name.localeCompare(b.name));
     const first=!rev()||rev().id!==S.cur;
@@ -277,14 +280,40 @@ function listenRevier(){
   unsub.forEach(f=>f());unsub=[];COLS5.forEach(c=>S[c]=[]);
   for(const c of COLS5)unsub.push(db.collection(c).where('revierId','==',S.cur).onSnapshot(q=>{S[c]=q.docs.map(d=>Object.assign({id:d.id},d.data()));draw()},fehler));
 }
+function listenEinl(){
+  if(unsubE)unsubE();
+  unsubE=db.collection('einladungen').where('email','==',S.email).onSnapshot(q=>{S.einl=q.docs.map(d=>Object.assign({id:d.id},d.data()));if(S.einl.length)zeigeEinl()},e=>console.warn(e));
+}
+function zeigeEinl(){
+  sheet('Einladung','<h2>Einladung</h2>'+S.einl.map(x=>'<div class="card"><b>Revier „'+esc(x.revierName)+'“</b><div class="mut">als '+(ROLLE[x.rolle]||x.rolle)+' · eingeladen von '+esc(x.by)+'</div><div class="row" style="margin-top:8px"><button class="sec" data-nein="'+esc(x.id)+'">Ablehnen</button><button data-ja="'+esc(x.id)+'">Annehmen</button></div></div>').join(''),()=>{
+    document.querySelectorAll('[data-ja]').forEach(b=>b.onclick=async()=>{const x=S.einl.find(y=>y.id===b.dataset.ja),F=firebase.firestore.FieldValue;
+      try{await db.collection('reviere').doc(x.rid).update({mitglieder:F.arrayUnion(S.uid),['rollen.'+S.uid]:x.rolle});await db.collection('einladungen').doc(x.id).delete();S.cur=x.rid;lsSet('revier.cur',x.rid);close();toast('Willkommen im Revier '+x.revierName);listenReviere()}catch(e){fehler(e)}});
+    document.querySelectorAll('[data-nein]').forEach(b=>b.onclick=()=>{del('einladungen',b.dataset.nein);close()});
+  });
+}
 function ohneRevier(){
-  if(!S.verant){sheet('Noch kein Revier','<h2>Noch kein Revier freigegeben</h2><p>Dir ist noch kein Revier zugeordnet. Ein Verantwortlicher schaltet dich unter „Mehr → Mitjäger verwalten“ für dein Revier frei. Danach erscheint es hier automatisch.</p><button id="rV" style="width:100%">Ich bin Verantwortlicher</button>',()=>{$('#rV').onclick=()=>needAdmin(ohneRevier)});return}
-  sheet('Erstes Revier','<h2>Startrevier anlegen</h2><p>Lege das erste Revier an. Grenze und Einrichtungen kannst du danach selbst einzeichnen.</p><label for="rN">Name</label><input id="rN" value="Höltigbaum"><label class="chk" style="color:var(--ink)"><input type="checkbox" id="rB" checked> Beispiel-Grenze und 10 Beispiel-Einrichtungen zum Ausprobieren anlegen</label><button id="rGo" style="width:100%;margin-top:12px">Revier anlegen</button>',()=>{
-    $('#rGo').onclick=()=>{const n=$('#rN').value.trim()||'Revier';const bsp=$('#rB').checked;const ref=db.collection('reviere').doc();
-      const r=Object.assign({name:n,mitglieder:[S.uid],center:{lat:53.6085,lng:10.19},zoom:15,teile:['Nord','Süd','Tunneltal'],grenze:bsp?[[53.6195,10.1715],[53.6210,10.2030],[53.6035,10.2135],[53.5965,10.1930],[53.6005,10.1700]].map(p=>({lat:p[0],lng:p[1]})):[],soll:{}},meta());
+  if(S.einl.length)return zeigeEinl();
+  if(!S.admin){sheet('Noch kein Revier','<h2>Noch kein Revier</h2><p>Du bist noch in keinem Revier. Bitte den Verantwortlichen deines Reviers, dich mit deiner E-Mail-Adresse <b>'+esc(S.email)+'</b> einzuladen. Die Einladung erscheint dann hier automatisch.</p><button class="sec" id="rV" style="width:100%">Betreiber-Freischaltung</button>',()=>{$('#rV').onclick=betreiber});return}
+  neuesRevier(true);
+}
+function neuesRevier(erstes){
+  sheet('Neues Revier','<h2>Neues Revier anlegen</h2><p>Das Revier startet an der aktuellen Kartenmitte. Grenze und Einrichtungen werden danach eingezeichnet.</p><label for="rN">Name des Reviers</label><input id="rN" value="'+(erstes?'Höltigbaum':'')+'">'+
+  '<label for="rM">E-Mail des Revier-Verantwortlichen (optional)</label><input id="rM" type="email" placeholder="bekommt eine Einladung und verwaltet das Revier selbst">'+
+  '<label class="chk" style="color:var(--ink)"><input type="checkbox" id="rI"'+(erstes?' checked':'')+'> Ich bin selbst Mitglied in diesem Revier</label>'+
+  '<label for="rR">meine Rolle dort</label><select id="rR"><option value="jaeger">Jäger</option><option value="verant">Verantwortlicher</option></select>'+
+  '<label class="chk" style="color:var(--ink)"><input type="checkbox" id="rB"> 10 Beispiel-Einrichtungen zum Ausprobieren anlegen</label><button id="rGo" style="width:100%;margin-top:12px">Revier anlegen</button>',()=>{
+    $('#rGo').onclick=()=>{const n=$('#rN').value.trim();if(!n)return toast('Name fehlt');const bsp=$('#rB').checked,ich=$('#rI').checked,mail=$('#rM').value.trim().toLowerCase();const ref=db.collection('reviere').doc(),c=map.getCenter();
+      const r=Object.assign({name:n,mitglieder:ich?[S.uid]:[],rollen:ich?{[S.uid]:$('#rR').value}:{},center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta());
       const batch=db.batch();batch.set(ref,r);
-      if(bsp)[['Kanzel Eichenkamp','kanzel',53.6125,10.1810,'Nord',['W','SW','NW']],['Kanzel Senke','kanzel',53.6060,10.1985,'Süd',['O','NO','SO']],['Leiter Knick','leiter',53.6150,10.1950,'Nord',['S','SW']],['Hochsitz Tunneltal','hochsitz',53.6180,10.1780,'Tunneltal',['O','SO']],['Drückjagdbock 1','bock',53.6020,10.1860,'Süd',[]],['Drückjagdbock 2','bock',53.6040,10.2050,'Süd',[]],['Kirrung Erlen','kirrung',53.6090,10.1760,'Tunneltal',[]],['Luderplatz','luder',53.5990,10.2000,'Süd',[]],['Wildacker Süd','wildacker',53.6010,10.1930,'Süd',[]],['Salzlecke Kamp','salz',53.6130,10.1880,'Nord',[]]].forEach(e=>batch.set(db.collection('einr').doc(),Object.assign({revierId:ref.id,name:e[0],typ:e[1],lat:e[2],lng:e[3],teil:e[4],wind:e[5],notiz:'Beispiel'},meta())));
-      batch.commit().catch(fehler);S.cur=ref.id;lsSet('revier.cur',ref.id);close();toast('Revier angelegt')};
+      if(bsp){const o=[[.004,-.009],[-.0025,.0085],[.0065,.005],[.0095,-.012],[-.0065,-.004],[-.0045,.015],[.0005,-.014],[-.0095,.01],[-.0075,.003],[.0045,-.002]];[['Kanzel 1','kanzel'],['Kanzel 2','kanzel'],['Leiter 1','leiter'],['Hochsitz 1','hochsitz'],['Drückjagdbock 1','bock'],['Drückjagdbock 2','bock'],['Kirrung 1','kirrung'],['Luderplatz','luder'],['Wildacker','wildacker'],['Salzlecke','salz']].forEach((e,i)=>batch.set(db.collection('einr').doc(),Object.assign({revierId:ref.id,name:e[0],typ:e[1],lat:c.lat+o[i][0]/2,lng:c.lng+o[i][1]/2,teil:'Nord',wind:[],notiz:'Beispiel'},meta())))}
+      if(mail)batch.set(db.collection('einladungen').doc(ref.id+'_'+mail),Object.assign({rid:ref.id,revierName:n,email:mail,rolle:'verant'},meta()));
+      batch.commit().then(()=>toast('Revier angelegt'+(mail?' – Einladung an '+mail+' wartet':''))).catch(fehler);S.cur=ref.id;lsSet('revier.cur',ref.id);close()};
+  });
+}
+function betreiber(){
+  ask('Betreiber-Freischaltung','Nur für den Betreiber der App: Damit kannst du neue Reviere anlegen und siehst alle Reviere.',[{l:'Betreiber-Passwort',t:'password'}],async v=>{
+    try{await db.collection('freischalten').doc(S.uid).set({pw:v[0],name:S.name,at:new Date().toISOString()});S.admin=true;close();toast('Als Betreiber freigeschaltet');listenReviere()}
+    catch(e){toast(e.code==='permission-denied'?'Passwort falsch':'Fehler: '+e.message)}
   });
 }
 
@@ -484,14 +513,9 @@ function ask(title,text,fields,ok){
     $('#qNo').onclick=close;$('#qOk').onclick=()=>ok(fields.map((f,i)=>$('#q'+i).value.trim()));
   });
 }
-function needAdmin(cb){
-  if(S.verant)return cb();
-  ask('Verantwortlichen-Passwort','Einrichtungen anlegen, verschieben und löschen sowie Grenzen und Reviere ändern ist Verantwortlichen vorbehalten. Gib dafür einmalig das Verantwortlichen-Passwort ein.',[{l:'Passwort',t:'password'}],async v=>{
-    try{await db.collection('freischalten').doc(S.uid).set({pw:v[0],name:S.name,at:new Date().toISOString()});S.verant=true;close();toast('Freigeschaltet');listenReviere();cb()}
-    catch(e){toast(e.code==='permission-denied'?'Passwort falsch':'Fehler: '+e.message)}
-  });
-}
-$('#userBtn').onclick=()=>sheet('Konto','<h2>'+esc(S.name)+'</h2><div class="mut">'+esc(S.email)+(S.verant?' · Verantwortlicher':' · Jäger')+'</div><label for="uN">Anzeigename</label><input id="uN" value="'+esc(S.name)+'"><div class="row" style="margin-top:12px"><button id="uSave">Speichern</button><button class="sec" id="uOut">Abmelden</button></div>',()=>{
+function needAdmin(cb){if(canEdit())return cb();toast('Nur für Verantwortliche dieses Reviers')}
+$('#userBtn').onclick=()=>sheet('Konto','<h2>'+esc(S.name)+'</h2><div class="mut">'+esc(S.email)+(S.admin?' · Betreiber':'')+(rolle()?' · '+ROLLE[rolle()]+' in '+esc(rev().name):'')+'</div><label for="uN">Anzeigename</label><input id="uN" value="'+esc(S.name)+'"><div class="row" style="margin-top:12px"><button id="uSave">Speichern</button><button class="sec" id="uOut">Abmelden</button></div>'+(S.admin?'':'<button class="lnk" id="uAdm" style="background:none;color:var(--mut);font-weight:400;width:100%">Betreiber-Freischaltung</button>'),()=>{
+  if($('#uAdm'))$('#uAdm').onclick=betreiber;
   $('#uSave').onclick=()=>{const n=$('#uN').value.trim();if(!n)return;S.name=n;db.collection('users').doc(S.uid).set({name:n},{merge:true}).catch(fehler);auth.currentUser.updateProfile({displayName:n});draw();close();toast('Gespeichert')};
   $('#uOut').onclick=()=>{close();auth.signOut()};
 });
@@ -511,7 +535,7 @@ function openEinr(id){
   sheet(t.n,
   '<h2>'+(e.nr&&SITZE.includes(e.typ)?'<span class="tag" style="background:#5b605c;color:#fff;font-size:16px;vertical-align:middle">Nr. '+esc(e.nr)+'</span> ':'')+esc(e.name)+'</h2><div class="mut">'+(e.teil?esc(e.teil)+' · ':'')+'angelegt von '+esc(e.by)+'</div>'+
   (wok?'<div class="card" style="border-color:'+(wok==='wg'?'var(--ok)':'var(--bad)')+'"><b>'+(wok==='wg'?'✓ Passt zum aktuellen Wind':'✕ Wind ungünstig')+'</b> (aus '+sektor(W.dir)+')</div>':'')+
-  (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||S.verant?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
+  (SITZE.includes(e.typ)?'<h3>Belegung</h3>'+(b?'<div class="card"><b>Belegt von '+esc(b.by)+'</b> bis '+fmt(b.bis).slice(-5)+(b.byUid===S.uid||canEdit()?'<button class="sec" id="bFree" style="margin-top:6px;width:100%">Freigeben</button>':'')+'</div>':'<div class="row"><input id="bBis" type="time" value="'+pad((new Date().getHours()+3)%24)+':00" aria-label="Belegt bis"><button id="bSet">Ich sitze hier</button></div>'):'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Gute Windrichtungen (Wind aus …)</h3><div class="winds">'+SEK.map(s=>'<label><input type="checkbox" value="'+s+'"'+((e.wind||[]).includes(s)?' checked':'')+'>'+s+'</label>').join('')+'</div>')+
   '<h3>Notizen</h3><textarea id="eNotiz" placeholder="'+(e.typ==='kamera'?'z. B. Modell, Blickrichtung, Akku/SD-Karte gewechselt am …':ZUGANG.includes(e.typ)?'z. B. Schlüssel bei …, wer hat Zugang, Öffnungshinweise':'z. B. Schussfeld, Zugang, Besonderheiten')+'">'+esc(e.notiz)+'</textarea>'+(e.editBy?'<div class="mut">zuletzt geändert von '+esc(e.editBy)+', '+fmt(e.editAt)+'</div>':'')+
   (ZUGANG.includes(e.typ)?'':'<h3>Strecke an diesem Platz (letzte 5 Jagdjahre)</h3>'+streckeTabelle(st))+
@@ -585,7 +609,7 @@ function openMarker(id){
   const k=(+m.lat).toFixed(6)+', '+(+m.lng).toFixed(6),gm='https://www.google.com/maps/search/?api=1&query='+m.lat+','+m.lng;
   sheet(t.n,'<h2>'+t.n+(m.wild?' – '+esc(m.wild):'')+'</h2><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div>'+(m.anzahl?'<p>Anzahl: '+esc(m.anzahl)+'</p>':'')+(m.typ==='anschuss'&&m.flucht!==''&&m.flucht!=null?'<p>Fluchtrichtung: nach '+SEK[m.flucht/45]+'</p>':'')+'<p>'+esc(m.text)+'</p>'+
   '<div class="card"><b>Koordinaten</b><div>'+k+'</div><p><a href="'+gm+'" target="_blank" rel="noopener">In Google Maps öffnen</a></p><button class="sec" id="mCopy" style="width:100%">Text für Nachsuchenführer kopieren</button>'+(navigator.share?'<button class="sec" id="mShare" style="width:100%;margin-top:8px">Teilen (WhatsApp, SMS …)</button>':'')+'</div>'+
-  ((m.byUid===S.uid||S.verant)?'<button class="sec" id="mEd" style="width:100%">Bearbeiten</button>':''),()=>{
+  ((m.byUid===S.uid||canEdit())?'<button class="sec" id="mEd" style="width:100%">Bearbeiten</button>':''),()=>{
     const txt=t.n+(m.wild?' '+m.wild:'')+', '+fmt(m.at)+'\nKoordinaten: '+k+'\n'+gm+(m.text?'\n'+m.text:'');
     $('#mCopy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast('Kopiert')}catch(e){toast('Kopieren nicht möglich')}};
     if($('#mShare'))$('#mShare').onclick=()=>navigator.share({text:txt}).catch(()=>{});
@@ -721,7 +745,7 @@ function druck(list,titel){
 }
 function openStrecke(id){
   const s=S.strecke.find(x=>x.id===id);if(!s)return liste();
-  const darf=s.byUid===S.uid||S.verant;
+  const darf=s.byUid===S.uid||canEdit();
   sheet('Abschuss','<h2>'+esc(s.wildart)+' – '+esc(s.bez)+'</h2><div class="mut">Jagdjahr '+jj(s.datum)+'</div><div class="card"><table><tbody>'+COLS.map(c=>'<tr><th>'+c[0]+'</th><td>'+esc(c[1](s))+'</td></tr>').join('')+'</tbody></table></div>'+
   '<div class="row"><button id="oPr">Abschussblatt drucken</button>'+(darf?'<button class="warn" id="oDel">Löschen</button>':'')+'</div><button class="sec" id="oBack" style="width:100%;margin-top:8px">Zur Streckenliste</button>',()=>{
     $('#oPr').onclick=()=>druck([s],'Abschussblatt '+s.wildart+' – '+s.bez);
@@ -742,40 +766,52 @@ function arbeiten(){
 function mehr(){
   const r=rev();
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
-  sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(S.verant?' (Verantwortlicher)':'')+'</div>'+
+  sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(S.admin?' · Betreiber':'')+'</div>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
-  '<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
-  [['mitglieder','Mitjäger verwalten'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['codes','Beitrittscode / Passwort ändern'],['neu','Weiteres Revier anlegen'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>'+
+  (canEdit()?'<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
+  [['mitglieder','Mitglieder & Einladungen'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
+  (S.admin?'<h3>Betreiber</h3><div class="list">'+[['neu','Neues Revier anlegen'],['codes','Betreiber-Passwort ändern']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-a="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
   '<h3>Datensicherung</h3><button class="sec" id="xExp" style="width:100%">Alle Daten dieses Reviers herunterladen</button>'+
   '<p class="mut">Daten liegen in der gemeinsamen Datenbank (Firebase, Frankfurt) und werden bei schlechtem Empfang später automatisch abgeglichen.</p>'+
   '<button class="sec" id="xOut" style="width:100%">Abmelden</button>',()=>{
     document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const m=S.marker.find(x=>x.id===b.dataset.m);close();map.setView([m.lat,m.lng],17);openMarker(m.id)});
     document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>needAdmin(()=>verw(b.dataset.v)));
+    document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>verw(b.dataset.a));
     $('#xExp').onclick=()=>{const d={revier:r,einrichtungen:S.einr,strecke:S.strecke,arbeiten:S.arbeiten,marker:S.marker,exportiert:new Date().toISOString()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='Sicherung_'+(r?r.name:'Revier')+'_'+localISO(new Date()).slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove()};
     $('#xOut').onclick=()=>{close();auth.signOut()};
   });
 }
 async function verw(v){
   const r=rev();
-  if(!r&&v!=='neu'&&v!=='codes'&&v!=='mitglieder')return toast('Noch kein Revier');
+  if(!r&&v!=='neu'&&v!=='codes')return toast('Noch kein Revier');
   if(v==='teile')ask('Revierteile','Mit Komma trennen.',[{l:'Revierteile',v:(r.teile||[]).join(', ')}],x=>{let t=x[0].split(',').map(s=>s.trim()).filter(Boolean);if(!t.length)t=['Revier'];upd('reviere',r.id,{teile:t});close();toast('Gespeichert')});
   else if(v==='soll'){const ws=['Rehwild','Schwarzwild','Damwild','Rotwild','Fuchs'];ask('Abschussplan','Soll je Wildart für das laufende Jagdjahr (leer = kein Plan).',ws.map(w=>({l:w,t:'number',v:(r.soll||{})[w]||''})),x=>{const s={};ws.forEach((w,i)=>{if(x[i])s[w]=+x[i]});upd('reviere',r.id,{soll:s});close();toast('Gespeichert')})}
   else if(v==='grenze')linieWahl();
   else if(v==='vorlage')vorlageMenu();
   else if(v==='grenzeDel')sheet('Grenze löschen?','<p>Die eingezeichnete Grenze von „'+esc(r.name)+'“ entfernen? Einrichtungen und Strecke bleiben erhalten.</p><div class="row"><button class="sec" id="gdNo">Abbrechen</button><button class="warn" id="gdYes">Löschen</button></div>',()=>{$('#gdNo').onclick=mehr;$('#gdYes').onclick=()=>{upd('reviere',r.id,{grenze:[]});close();toast('Grenze gelöscht')}});
-  else if(v==='codes')ask('Codes ändern','Leer lassen = nicht ändern. Bereits beigetretene Mitjäger behalten ihren Zugang.',[{l:'Neuer Beitrittscode (für alle Mitjäger)'},{l:'Neues Verantwortlichen-Passwort'}],x=>{const d={};if(x[0])d.beitrittscode=x[0];if(x[1])d.verantwortlich=x[1];if(!Object.keys(d).length)return close();if(Object.values(d).some(s=>s.length<4))return toast('Mindestens 4 Zeichen');db.collection('geheim').doc('zugang').set(d,{merge:true}).then(()=>toast('Geändert')).catch(fehler);close()});
-  else if(v==='neu')ask('Neues Revier','Das neue Revier startet an der aktuellen Kartenmitte.',[{l:'Name'}],x=>{if(!x[0])return toast('Name fehlt');const c=map.getCenter();const ref=db.collection('reviere').doc();ref.set(Object.assign({name:x[0],mitglieder:[S.uid],center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta())).catch(fehler);S.cur=ref.id;lsSet('revier.cur',ref.id);later(()=>{listenRevier();draw()});close();toast('Revier angelegt')});
+  else if(v==='codes')ask('Betreiber-Passwort ändern','Das Passwort für die Betreiber-Freischaltung.',[{l:'Neues Betreiber-Passwort',t:'password'}],x=>{if(x[0].length<6)return toast('Mindestens 6 Zeichen');db.collection('geheim').doc('zugang').set({verantwortlich:x[0]},{merge:true}).then(()=>toast('Geändert')).catch(fehler);close()});
+  else if(v==='neu')neuesRevier(false);
   else if(v==='bsp'){const b=S.einr.filter(e=>e.notiz==='Beispiel');sheet('Beispiele löschen?','<p>'+b.length+' Beispiel-Einrichtungen (Notiz „Beispiel“) löschen? Selbst angelegte bleiben.</p><div class="row"><button class="sec" id="bNo">Abbrechen</button><button class="warn" id="bYes">Löschen</button></div>',()=>{$('#bNo').onclick=mehr;$('#bYes').onclick=()=>{const bt=db.batch();b.forEach(e=>bt.delete(db.collection('einr').doc(e.id)));bt.commit().catch(fehler);close();toast('Gelöscht')}})}
   else if(v==='mitglieder'){
-    sheet('Mitjäger','<p>Lade …</p>');
+    sheet('Mitglieder','<p>Lade …</p>');
     try{
-      const [bq,fq]=await Promise.all([db.collection('beitritt').get(),db.collection('freischalten').get()]);
-      const vset=new Set(fq.docs.map(d=>d.id));
-      const ls=bq.docs.map(d=>Object.assign({uid:d.id},d.data())).sort((a,b)=>(a.name||'').localeCompare(b.name||''));
-      sheet('Mitjäger','<h2>Mitjäger ('+ls.length+')</h2><p class="mut">Neue Mitjäger: Link zur App schicken, dort Konto erstellen lassen und den Beitrittscode geben. Danach hier die Reviere anhaken, die sie sehen dürfen.</p>'+ls.map(u=>'<div class="card"><b>'+esc(u.name||'?')+'</b>'+(vset.has(u.uid)?' <span class="tag">Verantwortlich</span>':'')+'<div class="mut">'+esc(u.email||'')+' · seit '+fmt(u.at).slice(0,10)+'</div><div style="margin:6px 0">'+(vset.has(u.uid)?'<span class="mut">sieht als Verantwortlicher alle Reviere</span>':S.reviere.map(r=>'<label class="chk" style="color:var(--ink);margin:4px 0"><input type="checkbox" data-ru="'+esc(u.uid)+'" data-rr="'+esc(r.id)+'"'+((r.mitglieder||[]).includes(u.uid)?' checked':'')+'> '+esc(r.name)+'</label>').join(''))+'</div>'+(u.uid!==S.uid?'<div class="row" style="margin-top:6px">'+(vset.has(u.uid)?'<button class="sec" data-nv="'+esc(u.uid)+'">Verantwortung entziehen</button>':'')+'<button class="warn" data-rm="'+esc(u.uid)+'">Zugang entziehen</button></div>':'')+'</div>').join(''),()=>{
-        document.querySelectorAll('[data-ru]').forEach(c=>c.onchange=()=>{const F=firebase.firestore.FieldValue;upd('reviere',c.dataset.rr,{mitglieder:c.checked?F.arrayUnion(c.dataset.ru):F.arrayRemove(c.dataset.ru)});toast(c.checked?'Revier freigegeben':'Revier entzogen')});
-        document.querySelectorAll('[data-nv]').forEach(b=>b.onclick=()=>{del('freischalten',b.dataset.nv);later(()=>verw('mitglieder'))});
-        document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{del('freischalten',b.dataset.rm);del('beitritt',b.dataset.rm);toast('Zugang entzogen');later(()=>verw('mitglieder'))});
+      const rr=r.rollen||{},ids=Object.keys(rr);
+      const [us,eq]=await Promise.all([Promise.all(ids.map(u=>db.collection('users').doc(u).get())),db.collection('einladungen').where('rid','==',r.id).get()]);
+      const nm={};us.forEach(d=>{if(d.exists)nm[d.id]=d.data()});
+      const ls=ids.map(u=>({uid:u,rolle:rr[u],name:(nm[u]||{}).name||'?',email:(nm[u]||{}).email||''})).sort((a,b)=>a.name.localeCompare(b.name));
+      const ein=eq.docs.map(d=>Object.assign({id:d.id},d.data()));
+      sheet('Mitglieder','<h2>Mitglieder in „'+esc(r.name)+'“</h2><p class="mut">Verantwortliche verwalten das Revier komplett selbst: Einrichtungen, Grenzen, Mitglieder. Jäger sehen alles, tragen Abschüsse, Sichtungen und Arbeiten ein.</p>'+
+      ls.map(u=>'<div class="card"><b>'+esc(u.name)+'</b><div class="mut">'+esc(u.email)+'</div><div class="row" style="margin-top:6px"><select data-rl="'+esc(u.uid)+'" aria-label="Rolle"><option value="jaeger"'+(u.rolle==='jaeger'?' selected':'')+'>Jäger</option><option value="verant"'+(u.rolle==='verant'?' selected':'')+'>Verantwortlicher</option></select><button class="warn" data-rm="'+esc(u.uid)+'" style="flex:0 0 auto">Entfernen</button></div></div>').join('')+
+      (S.admin&&!rr[S.uid]?'<button class="sec" id="iSelf" style="width:100%;margin-top:8px">Mich selbst als Jäger eintragen</button>':'')+
+      '<h3>Jemanden einladen</h3><p class="mut">Die Person erstellt in der App ein Konto mit genau dieser E-Mail-Adresse und bestätigt sie. Dann erscheint die Einladung automatisch.</p><label for="iM">E-Mail-Adresse</label><input id="iM" type="email" inputmode="email"><label for="iR">Rolle</label><select id="iR"><option value="jaeger">Jäger</option><option value="verant">Verantwortlicher</option></select><button id="iGo" style="width:100%;margin-top:10px">Einladen</button>'+
+      (ein.length?'<h3>Offene Einladungen</h3>'+ein.map(x=>'<div class="card row" style="align-items:center"><div>'+esc(x.email)+'<div class="mut">'+(ROLLE[x.rolle]||'')+' · von '+esc(x.by)+'</div></div><button class="sec" data-ed="'+esc(x.id)+'" style="flex:0 0 auto">Zurückziehen</button></div>').join(''):'')+
+      '<p class="mut" style="margin-top:14px">App-Link für Eingeladene: imrevierzuhause.github.io/Jagd-/</p>',()=>{
+        const F=firebase.firestore.FieldValue;
+        document.querySelectorAll('[data-rl]').forEach(c=>c.onchange=()=>{const u=c.dataset.rl;if(u===S.uid&&c.value!=='verant'&&!S.admin&&!ls.some(x=>x.uid!==u&&x.rolle==='verant'))return toast('Es muss mindestens ein Verantwortlicher bleiben');upd('reviere',r.id,{['rollen.'+u]:c.value});toast('Rolle geändert')});
+        document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{const u=b.dataset.rm;sheet('Entfernen?','<p>Diese Person aus „'+esc(r.name)+'“ entfernen? Ihre bisherigen Einträge bleiben erhalten.</p><div class="row"><button class="sec" id="dNo">Abbrechen</button><button class="warn" id="dYes">Entfernen</button></div>',()=>{$('#dNo').onclick=()=>verw('mitglieder');$('#dYes').onclick=()=>{upd('reviere',r.id,{mitglieder:F.arrayRemove(u),['rollen.'+u]:F.delete()});toast('Entfernt');later(()=>verw('mitglieder'))}})});
+        document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{del('einladungen',b.dataset.ed);later(()=>verw('mitglieder'))});
+        if($('#iSelf'))$('#iSelf').onclick=()=>{upd('reviere',r.id,{mitglieder:F.arrayUnion(S.uid),['rollen.'+S.uid]:'jaeger'});later(()=>verw('mitglieder'))};
+        $('#iGo').onclick=()=>{const m=$('#iM').value.trim().toLowerCase();if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m))return toast('E-Mail-Adresse prüfen');db.collection('einladungen').doc(r.id+'_'+m).set(Object.assign({rid:r.id,revierName:r.name,email:m,rolle:$('#iR').value},meta())).then(()=>{toast('Eingeladen: '+m);verw('mitglieder')}).catch(fehler)};
       });
     }catch(e){fehler(e)}
   }
