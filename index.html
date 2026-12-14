@@ -301,12 +301,12 @@ function ohneRevier(){
 }
 function neuesRevier(erstes){
   sheet('Neues Revier','<h2>Neues Revier anlegen</h2><p>Das Revier startet an der aktuellen Kartenmitte. Grenze und Einrichtungen werden danach eingezeichnet.</p><label for="rN">Name des Reviers</label><input id="rN" value="'+(erstes?'Höltigbaum':'')+'">'+
-  '<label for="rM">E-Mail des Revier-Verantwortlichen (optional)</label><input id="rM" type="email" placeholder="bekommt eine Einladung und verwaltet das Revier selbst">'+
+  '<label for="rL">Bundesland</label><select id="rL">'+Object.entries(JZ).map(([k,v])=>'<option value="'+k+'">'+v.n+'</option>').join('')+'</select><label for="rM">E-Mail des Revier-Verantwortlichen (optional)</label><input id="rM" type="email" placeholder="bekommt eine Einladung und verwaltet das Revier selbst">'+
   '<label class="chk" style="color:var(--ink)"><input type="checkbox" id="rI"'+(erstes?' checked':'')+'> Ich bin selbst Mitglied in diesem Revier</label>'+
   '<label for="rR">meine Rolle dort</label><select id="rR"><option value="jaeger">Jäger</option><option value="verant">Verantwortlicher</option></select>'+
   '<label class="chk" style="color:var(--ink)"><input type="checkbox" id="rB"> 10 Beispiel-Einrichtungen zum Ausprobieren anlegen</label><button id="rGo" style="width:100%;margin-top:12px">Revier anlegen</button>',()=>{
     $('#rGo').onclick=()=>{const n=$('#rN').value.trim();if(!n)return toast('Name fehlt');const bsp=$('#rB').checked,ich=$('#rI').checked,mail=$('#rM').value.trim().toLowerCase();const ref=db.collection('reviere').doc(),c=map.getCenter();
-      const r=Object.assign({name:n,mitglieder:ich?[S.uid]:[],rollen:ich?{[S.uid]:$('#rR').value}:{},center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta());
+      const r=Object.assign({name:n,land:$('#rL').value,mitglieder:ich?[S.uid]:[],rollen:ich?{[S.uid]:$('#rR').value}:{},center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta());
       const batch=db.batch();batch.set(ref,r);
       if(bsp){const o=[[.004,-.009],[-.0025,.0085],[.0065,.005],[.0095,-.012],[-.0065,-.004],[-.0045,.015],[.0005,-.014],[-.0095,.01],[-.0075,.003],[.0045,-.002]];[['Kanzel 1','kanzel'],['Kanzel 2','kanzel'],['Leiter 1','leiter'],['Hochsitz 1','hochsitz'],['Drückjagdbock 1','bock'],['Drückjagdbock 2','bock'],['Kirrung 1','kirrung'],['Luderplatz','luder'],['Wildacker','wildacker'],['Salzlecke','salz']].forEach((e,i)=>batch.set(db.collection('einr').doc(),Object.assign({revierId:ref.id,name:e[0],typ:e[1],lat:c.lat+o[i][0]/2,lng:c.lng+o[i][1]/2,teil:'Nord',wind:[],notiz:'Beispiel'},meta())))}
       if(mail)batch.set(db.collection('einladungen').doc(ref.id+'_'+mail),Object.assign({rid:ref.id,revierName:n,email:mail,rolle:'verant'},meta()));
@@ -493,7 +493,7 @@ async function loadWind(){
     draw();
   }catch(e){$('#windV').textContent='Wind offline';$('#windS').textContent='tippen zum Laden'}
 }
-$('#wind').onclick=loadWind;$('#wind').onkeydown=e=>{if(e.key==='Enter')loadWind()};
+$('#wind').onclick=loadWind;$('#sun').onclick=()=>jagdzeiten();$('#sun').style.cursor='pointer';$('#wind').onkeydown=e=>{if(e.key==='Enter')loadWind()};
 setInterval(loadWind,10*60*1000);
 
 /* ---------- Sonne & Mond ---------- */
@@ -502,7 +502,7 @@ function sun(){
   if(!window.SunCalc){$('#sun').classList.add('hidden');return}
   const c=center(rev()),n=new Date(),s=SunCalc.getTimes(n,c[0],c[1]),m=SunCalc.getMoonIllumination(n),mt=SunCalc.getMoonTimes(n,c[0],c[1]);
   const p=m.phase,ph=p<.03||p>.97?'Neumond':p<.22?'zunehm. Sichel':p<.28?'erstes Viertel':p<.47?'zunehmend':p<.53?'Vollmond':p<.72?'abnehmend':p<.78?'letztes Viertel':'abnehm. Sichel';
-  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set);
+  $('#sun').innerHTML='<b>☀ '+hm(s.sunrise)+' – '+hm(s.sunset)+'</b><br>Dämmerung '+hm(s.dawn)+' / '+hm(s.dusk)+'<br><b>☾ '+ph+' '+Math.round(m.fraction*100)+'%</b><br>auf '+hm(mt.rise)+' · unter '+hm(mt.set)+'<br><b style="color:var(--g);text-decoration:underline">Jagdzeiten ›</b>';
 }
 
 /* ---------- Bottom-Sheet ---------- */
@@ -647,6 +647,128 @@ function grenzeAlt(){
   map.on('click',clk);upd2();
 }
 
+/* ---------- Jagdzeiten ---------- */
+const GJ=[['01-01','12-31']];
+const JZ={
+HH:{n:'Hamburg',stand:'Verordnung über jagdrechtliche Regelungen vom 1.4.2014 i. V. m. Bundes-Jagdzeitenverordnung; BUKEA-Übersicht (Stand 28.4.2022)',q:[['BUKEA Jagdzeitenkalender','https://dokumente.hamburg.de/resource/blob/179516/f998316b6d3e1a2390bbdbe8455ea3ed/jagdzeiten-uebersicht-hh-stand-2022-01-01-data.pdf'],['Jagd in Hamburg (BUKEA)','https://www.hamburg.de/politik-und-verwaltung/behoerden/bukea/themen/agrarwirtschaft/jagd/jagd-179522']],a:[
+['Schalenwild','Rotwild – Kälber','Rotwild',['Hirschkalb','Wildkalb'],[['08-01','02-28']]],
+['Schalenwild','Rotwild – Schmalspießer','Rotwild',['Schmalspießer'],[['06-01','01-31']]],
+['Schalenwild','Rotwild – Schmaltiere','Rotwild',['Schmaltier'],[['06-01','01-31']]],
+['Schalenwild','Rotwild – Hirsche und Alttiere','Rotwild',['Hirsch','Alttier'],[['08-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Kälber','Damwild',['Hirschkalb','Wildkalb'],[['09-01','02-28']]],
+['Schalenwild','Dam-/Sikawild – Schmalspießer','Damwild',['Schmalspießer'],[['07-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Schmaltiere','Damwild',['Schmaltier'],[['07-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Hirsche und Alttiere','Damwild',['Hirsch','Alttier'],[['09-01','01-31']]],
+['Schalenwild','Rehwild – Böcke (inkl. Jährlinge)','Rehwild',['Bock','Jährling'],[['05-01','10-15']]],
+['Schalenwild','Rehwild – Schmalrehe','Rehwild',['Schmalreh'],[['05-01','06-15'],['09-01','01-31']]],
+['Schalenwild','Rehwild – Ricken','Rehwild',['Ricke'],[['09-01','01-31']]],
+['Schalenwild','Rehwild – Kitze','Rehwild',['Bockkitz','Rickenkitz','Kitz'],[['09-01','01-31']]],
+['Schalenwild','Muffelwild','',null,[['08-01','01-31']]],
+['Schalenwild','Schwarzwild – alle','Schwarzwild',null,GJ,'Führende Bachen (mit gestreiften Frischlingen) sind geschont (Allgemeinverfügung 12.1.2018).'],
+['Haarwild','Feldhase','Feldhase',null,[['10-01','12-31']]],
+['Haarwild','Wildkaninchen','Wildkaninchen',null,GJ],
+['Haarwild','Fuchs','Fuchs',null,GJ],
+['Haarwild','Steinmarder','Steinmarder',null,[['10-16','02-28']]],
+['Haarwild','Baummarder, Iltis, Hermelin, Mauswiesel','',null,[]],
+['Haarwild','Dachs','Dachs',null,[['09-16','10-31']]],
+['Haarwild','Waschbär','Waschbär',null,GJ],
+['Haarwild','Marderhund','Marderhund',null,GJ],
+['Haarwild','Nutria','Nutria',null,[],'Kein Wild in Hamburg (Tierschutzrecht, Waffe nur mit Erlaubnis).'],
+['Federwild','Fasan – Hähne','Fasan',['Hahn'],[['10-16','01-15']]],
+['Federwild','Fasan – Hennen','Fasan',['Henne'],[]],
+['Federwild','Rebhuhn','',null,[['09-01','11-30']]],
+['Federwild','Ringeltaube','Ringeltaube',null,[['11-01','02-20']]],
+['Federwild','Türkentaube','',null,[]],
+['Federwild','Höckerschwan','',null,[['11-01','12-31']],'Nur zur Schadensabwehr auf gefährdeten Acker- und Gemüsekulturen in Bergedorf und Harburg.',1],
+['Federwild','Graugans','Graugans',null,[['08-01','08-31'],['11-01','01-15']],'Zusätzlich 1.9.–31.10. nur zur Schadensabwehr auf gefährdeten landwirtschaftlichen Flächen im Bezirk Bergedorf.'],
+['Federwild','Kanadagans','Kanadagans',null,[['11-01','01-15']],'Zusätzlich 1.8.–31.10. nur zur Schadensabwehr auf gefährdeten landwirtschaftlichen Flächen im Bezirk Bergedorf.'],
+['Federwild','Nilgans','Nilgans',null,[]],
+['Federwild','Bläss-, Saat-, Ringel-, Nonnengans','',null,[]],
+['Federwild','Stockente','Stockente',null,[['09-01','01-15']]],
+['Federwild','Reiherente','',null,[['10-01','01-15']]],
+['Federwild','Übrige Enten (Pfeif-, Krick-, Spieß-, Berg-, Tafel-, Samt-, Trauerente)','',null,[]],
+['Federwild','Waldschnepfe','',null,[['10-16','01-15']],'Freiwilliger Jagdverzicht der Hamburger Jägerschaft.',1],
+['Federwild','Blässhuhn, Möwen','',null,[]],
+['Federwild','Rabenkrähe','Rabenkrähe',null,[['08-01','02-20']]],
+['Federwild','Elster','',null,[]]]},
+SH:{n:'Schleswig-Holstein',stand:'Landesverordnung über jagdbare Tierarten und über die Jagdzeiten (zuletzt geändert 2024); LJV-Infoblatt Januar 2025',q:[['LJV Schleswig-Holstein: Jagd- und Schonzeiten','https://ljv-sh.de/wp-content/uploads/2025/02/LJV_Infoblatt-145x102_Jagd_u_Schonzeiten-Jan_2025_Ansicht.pdf'],['Landesrecht Schleswig-Holstein (JagdZV SH)','https://www.gesetze-rechtsprechung.sh.juris.de/jportal/?quelle=jlink&query=JagdZV+SH&psml=bsshoprod.psml&max=true&aiz=true']],a:[
+['Schalenwild','Rotwild – Kälber','Rotwild',['Hirschkalb','Wildkalb'],[['08-01','01-31']]],
+['Schalenwild','Rotwild – Schmalspießer','Rotwild',['Schmalspießer'],[['05-01','01-31']]],
+['Schalenwild','Rotwild – Schmaltiere','Rotwild',['Schmaltier'],[['05-01','05-31'],['08-01','01-31']]],
+['Schalenwild','Rotwild – Hirsche und Alttiere','Rotwild',['Hirsch','Alttier'],[['08-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Kälber','Damwild',['Hirschkalb','Wildkalb'],[['09-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Schmalspießer','Damwild',['Schmalspießer'],[['05-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Schmaltiere','Damwild',['Schmaltier'],[['05-01','05-31'],['09-01','01-31']]],
+['Schalenwild','Dam-/Sikawild – Hirsche und Alttiere','Damwild',['Hirsch','Alttier'],[['09-01','01-31']]],
+['Schalenwild','Rehwild – Böcke (inkl. Jährlinge)','Rehwild',['Bock','Jährling'],[['05-01','01-31']]],
+['Schalenwild','Rehwild – Schmalrehe','Rehwild',['Schmalreh'],[['05-01','05-31'],['09-01','01-31']]],
+['Schalenwild','Rehwild – Ricken','Rehwild',['Ricke'],[['09-01','01-31']]],
+['Schalenwild','Rehwild – Kitze','Rehwild',['Bockkitz','Rickenkitz','Kitz'],[['09-01','01-31']]],
+['Schalenwild','Muffelwild','',null,[['08-01','01-31']]],
+['Schalenwild','Schwarzwild – alle','Schwarzwild',null,GJ],
+['Haarwild','Feldhase','Feldhase',null,[['10-01','12-31']]],
+['Haarwild','Wildkaninchen','Wildkaninchen',null,[['10-01','12-31']],'Auf Deichkörpern, Warften und Erhöhungen außerhalb der Seedeiche ganzjährig.'],
+['Haarwild','Fuchs – Altfüchse','Fuchs',['Rüde','Fähe'],[['07-01','02-28']],'Auf Deichkörpern, Warften und Erhöhungen außerhalb der Seedeiche ganzjährig.'],
+['Haarwild','Fuchs – Jungfüchse','Fuchs',['Jungfuchs'],GJ],
+['Haarwild','Stein-/Baummarder, Iltis, Hermelin, Mauswiesel','Steinmarder',null,[['10-16','02-28']]],
+['Haarwild','Dachs','Dachs',null,[['08-01','01-31']]],
+['Haarwild','Waschbär','Waschbär',null,GJ],
+['Haarwild','Marderhund','Marderhund',null,GJ],
+['Haarwild','Mink','',null,GJ],
+['Haarwild','Nutria','Nutria',null,GJ],
+['Federwild','Fasan – Hähne','Fasan',['Hahn'],[['10-01','01-15']]],
+['Federwild','Fasan – Hennen','Fasan',['Henne'],[]],
+['Federwild','Rebhuhn','',null,[]],
+['Federwild','Ringeltaube','Ringeltaube',null,[['11-01','01-31']]],
+['Federwild','Türkentaube, Höckerschwan','',null,[]],
+['Federwild','Graugans','Graugans',null,[['07-16','01-31']]],
+['Federwild','Kanadagans','Kanadagans',null,[['07-16','01-31']]],
+['Federwild','Nilgans','Nilgans',null,[['07-16','01-31']]],
+['Federwild','Nonnengans','',null,[['10-01','02-28']],'Nur zur Vergrämung/Schadensabwehr außerhalb von EU-Vogelschutzgebieten, mit weiteren Auflagen (u. a. Gutachten, gesonderte Meldung).',1],
+['Federwild','Bläss-, Saat-, Ringelgans','',null,[]],
+['Federwild','Stockente','Stockente',null,[['09-01','01-15']]],
+['Federwild','Krick-, Reiher-, Pfeifente','',null,[['10-01','01-15']],'Pfeifente: in NF, HEI, IZ, PI und auf Fehmarn zur Schadensabwehr auch nachts.'],
+['Federwild','Übrige Enten (Spieß-, Berg-, Tafel-, Samt-, Trauerente)','',null,[]],
+['Federwild','Waldschnepfe','',null,[['10-16','01-15']]],
+['Federwild','Silbermöwe','',null,[['10-01','02-10']]],
+['Federwild','Übrige Möwen, Blässhuhn','',null,[]],
+['Federwild','Rabenkrähe','Rabenkrähe',null,[['08-01','02-28']]],
+['Federwild','Nebelkrähe, Elster','',null,[]]]}
+};
+const ELTERN='In den Setz- und Brutzeiten dürfen die für die Aufzucht notwendigen Elterntiere nicht bejagt werden – auch bei ganzjähriger Jagdzeit (§ 22 Abs. 4 BJagdG).';
+const md=d=>(d.getMonth()+1)*100+d.getDate();
+const mmdd=s=>+s.slice(0,2)*100+ +s.slice(3);
+const inZ=(z,d)=>z.some(([a,b])=>{const x=md(d),s=mmdd(a),e=mmdd(b);return s<=e?x>=s&&x<=e:x>=s||x<=e});
+const zTxt=z=>!z.length?'ganzjährig geschont':(z.length===1&&z[0][0]==='01-01'&&z[0][1]==='12-31')?'ganzjährig':z.map(([a,b])=>a.slice(3)+'.'+a.slice(0,2)+'.–'+b.slice(3)+'.'+b.slice(0,2)+'.').join(' und ');
+function jzCheck(land,w,bez,d){const L=JZ[land];if(!L)return null;const e=L.a.filter(x=>x[2]===w&&(!x[3]||x[3].includes(bez)));if(!e.length)return null;const x=e[0];return{offen:inZ(x[4],d),bed:!!x[6],e:x}}
+let jzAlle=false,jzDat=null;
+function jagdzeiten(){
+  const r=rev();if(!r)return toast('Noch kein Revier');
+  if(!r.land){
+    if(!canEdit())return sheet('Jagdzeiten','<h2>Jagdzeiten</h2><p>Für dieses Revier ist noch kein Bundesland hinterlegt. Bitte einen Verantwortlichen, es unter „Mehr → Bundesland festlegen“ einzutragen.</p>');
+    return landWahl(jagdzeiten);
+  }
+  const L=JZ[r.land],d=jzDat?new Date(jzDat+'T12:00'):new Date(),iso=localISO(d).slice(0,10);
+  const rows=L.a.map(x=>({x,o:inZ(x[4],d)}));const nOff=rows.filter(y=>y.o).length;
+  const grp=['Schalenwild','Haarwild','Federwild'];
+  sheet('Jagdzeiten','<h2>Jagdzeiten '+esc(L.n)+'</h2><div class="mut">'+(jzDat?'am '+fmt(iso+'T00:00').slice(0,10):'heute')+' · '+nOff+' von '+rows.length+' Einträgen freigegeben</div>'+
+  '<div class="grid2" style="margin-top:10px"><input type="date" id="jzD" value="'+iso+'" aria-label="Datum"><label class="chk" style="color:var(--ink);margin:0"><input type="checkbox" id="jzA"'+(jzAlle?' checked':'')+'> auch geschonte zeigen</label></div>'+
+  grp.map(g=>{const rs=rows.filter(y=>y.x[0]===g&&(jzAlle||y.o));if(!rs.length)return'';return'<h3>'+g+'</h3>'+rs.map(({x,o})=>'<div class="card" style="border-left:6px solid '+(o?(x[6]?'#e8a33a':'var(--ok)'):'#c9c4b8')+(o?'':';opacity:.7')+'"><b>'+esc(x[1])+'</b> <span class="tag" style="background:'+(o?(x[6]?'#fbe3bd':'#d7efdd'):'#eee')+'">'+(o?(x[6]?'nur mit Auflagen':'frei'):'geschont')+'</span><div class="mut">'+zTxt(x[4])+'</div>'+(x[5]?'<div class="mut" style="color:var(--ink)">'+esc(x[5])+'</div>':'')+'</div>').join('')}).join('')+
+  '<div class="card" style="background:#fff8e6"><b>Immer beachten</b><div class="mut" style="color:var(--ink)">'+ELTERN+' Örtliche Allgemeinverfügungen (z. B. Seuchenschutz), Schutzgebietsverordnungen und der Abschussplan gehen vor.</div></div>'+
+  '<p class="mut">Stand: '+esc(L.stand)+'. Angaben ohne Gewähr – bei Zweifel die Originalquelle prüfen:<br>'+L.q.map(([t,u])=>'<a href="'+u+'" target="_blank" rel="noopener">'+esc(t)+'</a>').join('<br>')+'</p>'+
+  (canEdit()?'<button class="sec" id="jzL" style="width:100%">Bundesland ändern ('+esc(L.n)+')</button>':''),()=>{
+    $('#jzD').onchange=e=>{jzDat=e.target.value===localISO(new Date()).slice(0,10)?null:e.target.value;jagdzeiten()};
+    $('#jzA').onchange=e=>{jzAlle=e.target.checked;jagdzeiten()};
+    if($('#jzL'))$('#jzL').onclick=()=>landWahl(jagdzeiten);
+  });
+}
+function landWahl(after){
+  const r=rev();
+  sheet('Bundesland','<h2>Bundesland für „'+esc(r.name)+'“</h2><p>Danach richten sich die angezeigten Jagdzeiten.</p><div class="list">'+Object.entries(JZ).map(([k,v])=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-land="'+k+'">'+esc(v.n)+'</button>').join('')+'</div><p class="mut">Weitere Bundesländer können ergänzt werden.</p>',()=>{
+    document.querySelectorAll('[data-land]').forEach(b=>b.onclick=()=>{r.land=b.dataset.land;upd('reviere',r.id,{land:b.dataset.land});toast('Bundesland gespeichert');if(after)after()});
+  });
+}
+
 /* ---------- Abschuss erfassen (Sprache) ---------- */
 function parse(text){
   const t=' '+text.toLowerCase().replace(/[.,;:!?]/g,' ')+' ',r={},teile=(rev().teile||[]).map(x=>x.toLowerCase());
@@ -686,17 +808,18 @@ function erfassen(pre){
   '<div class="grid2"><div><label>Wildart</label><select id="xW">'+Object.keys(WILD).map(w=>'<option>'+w+'</option>').join('')+'</select></div><div><label>Bezeichnung</label><select id="xB"></select></div></div>'+
   '<div class="grid2"><div><label>Geschlecht</label><select id="xG"><option value="m">männlich</option><option value="w">weiblich</option><option value="?">unbekannt</option></select></div><div><label>Altersklasse</label><input id="xA"></div></div>'+
   '<div class="grid2"><div><label>Gewicht aufgebrochen (kg)</label><input id="xKg" inputmode="decimal"></div><div><label>Erleger</label><input id="xEr" value="'+esc(S.name)+'"></div></div>'+
-  '<label>Bemerkung</label><textarea id="xN"></textarea>'+
+  '<div id="xJz"></div><label>Bemerkung</label><textarea id="xN"></textarea>'+
   '<div class="row" style="margin-top:14px"><button class="sec" id="xNo">Abbrechen</button><button id="xOk">Speichern</button></div>'+
   '<p class="mut">Die passenden Formulare werden hier später automatisch ausgefüllt, sobald die Vorlagen geklärt sind.</p>',
   ()=>{
     const syncB=()=>{const b=WILD[$('#xW').value].b.find(x=>x[0]===$('#xB').value);if(b){if(b[1]!=='?')$('#xG').value=b[1];$('#xA').value=b[2]}};
     const fillB=sel=>{const w=$('#xW').value;$('#xB').innerHTML=WILD[w].b.map(b=>'<option'+(b[0]===sel?' selected':'')+'>'+b[0]+'</option>').join('');syncB()};
-    $('#xW').onchange=()=>fillB();$('#xB').onchange=syncB;
+    const jzW=()=>{const r=rev(),el=$('#xJz');if(!r||!r.land){el.innerHTML='';return}const c=jzCheck(r.land,$('#xW').value,$('#xB').value,new Date($('#xD').value));if(!c){el.innerHTML='';return}el.innerHTML=c.offen?(c.bed?'<div class="card" style="border-left:6px solid #e8a33a;margin-top:10px"><b>Nur mit Auflagen frei</b><div class="mut">'+esc(c.e[5]||'')+'</div></div>':''):'<div class="card" style="border-left:6px solid var(--bad);margin-top:10px"><b>Achtung: laut hinterlegter Jagdzeit geschont</b><div class="mut">'+esc(c.e[1])+': '+zTxt(c.e[4])+(c.e[5]?' – '+esc(c.e[5]):'')+'</div></div>'};
+    $('#xW').onchange=()=>{fillB();jzW()};$('#xB').onchange=()=>{syncB();jzW()};$('#xD').onchange=jzW;
     $('#xE').onchange=()=>{const e=S.einr.find(x=>x.id===$('#xE').value);if(e&&e.teil)$('#xT').value=e.teil};
     const apply=r=>{if(r.einrId){$('#xE').value=r.einrId;$('#xE').onchange()}if(r.teil)$('#xT').value=r.teil;if(r.wildart){$('#xW').value=r.wildart;fillB(r.bez)}if(r.gs)$('#xG').value=r.gs;if(r.ak)$('#xA').value=r.ak;if(r.gewicht)$('#xKg').value=r.gewicht;if(r.notiz)$('#xN').value=r.notiz};
-    fillB();apply(pre);
-    $('#parseB').onclick=()=>{const r=parse($('#say').textContent);apply(r);toast(Object.keys(r).length?'Erkannt – bitte prüfen':'Nichts erkannt')};
+    fillB();apply(pre);jzW();
+    $('#parseB').onclick=()=>{const r=parse($('#say').textContent);apply(r);jzW();toast(Object.keys(r).length?'Erkannt – bitte prüfen':'Nichts erkannt')};
     $('#micB').onclick=()=>{
       const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$('#say').focus();return}
       if(rec){stopRec();return}
@@ -770,9 +893,10 @@ function mehr(){
   const r=rev();
   const mk=S.marker.slice().sort((a,b)=>b.at.localeCompare(a.at));
   sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(rolle()?' · '+ROLLE[rolle()]:'')+(ADM()?' · Betreiber':S.admin?' · Betreiber-Modus aus':'')+'</div>'+
+  '<button class="sec card" id="xJz" style="width:100%;text-align:left;display:block"><b>Jagdzeiten'+(r&&r.land?' '+esc(JZ[r.land].n):'')+'</b><div class="mut">Was ist heute freigegeben?</div></button>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
   (canEdit()?'<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
-  [['mitglieder','Mitglieder & Einladungen'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
+  [['mitglieder','Mitglieder & Einladungen'],['land','Bundesland festlegen (für Jagdzeiten)'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['vorlage','Kartenvorlage (Foto/Scan) einblenden'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
   (S.admin?'<h3>Betreiber</h3><div class="list">'+(ADM()?[['neu','Neues Revier anlegen'],['codes','Betreiber-Passwort ändern'],['modus','Betreiber-Modus ausschalten']]:[['modus','Betreiber-Modus einschalten']]).map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-a="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>':'')+
   '<h3>Datensicherung</h3><button class="sec" id="xExp" style="width:100%">Alle Daten dieses Reviers herunterladen</button>'+
   '<p class="mut">Daten liegen in der gemeinsamen Datenbank (Firebase, Frankfurt) und werden bei schlechtem Empfang später automatisch abgeglichen.</p>'+
@@ -782,6 +906,7 @@ function mehr(){
     document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>verw(b.dataset.a));
     $('#xExp').onclick=()=>{const d={revier:r,einrichtungen:S.einr,strecke:S.strecke,arbeiten:S.arbeiten,marker:S.marker,exportiert:new Date().toISOString()};const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,1)],{type:'application/json'}));a.download='Sicherung_'+(r?r.name:'Revier')+'_'+localISO(new Date()).slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove()};
     $('#xOut').onclick=()=>{close();auth.signOut()};
+    $('#xJz').onclick=jagdzeiten;
   });
 }
 async function verw(v){
@@ -795,6 +920,7 @@ async function verw(v){
   else if(v==='codes')ask('Betreiber-Passwort ändern','Das Passwort für die Betreiber-Freischaltung.',[{l:'Neues Betreiber-Passwort',t:'password'}],x=>{if(x[0].length<6)return toast('Mindestens 6 Zeichen');db.collection('geheim').doc('zugang').set({verantwortlich:x[0]},{merge:true}).then(()=>toast('Geändert')).catch(fehler);close()});
   else if(v==='neu')neuesRevier(false);
   else if(v==='modus')betrModus();
+  else if(v==='land')landWahl(mehr);
   else if(v==='bsp'){const b=S.einr.filter(e=>e.notiz==='Beispiel');sheet('Beispiele löschen?','<p>'+b.length+' Beispiel-Einrichtungen (Notiz „Beispiel“) löschen? Selbst angelegte bleiben.</p><div class="row"><button class="sec" id="bNo">Abbrechen</button><button class="warn" id="bYes">Löschen</button></div>',()=>{$('#bNo').onclick=mehr;$('#bYes').onclick=()=>{const bt=db.batch();b.forEach(e=>bt.delete(db.collection('einr').doc(e.id)));bt.commit().catch(fehler);close();toast('Gelöscht')}})}
   else if(v==='mitglieder'){
     sheet('Mitglieder','<p>Lade …</p>');
