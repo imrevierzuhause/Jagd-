@@ -294,6 +294,21 @@ const lay=L.layerGroup().addTo(map);let grenzeL=null;
 
 function windOk(e){if(!W||!e.wind||!e.wind.length)return'';return e.wind.includes(sektor(W.dir))?'wg':'wb'}
 function belegt(e){const n=Date.now();return S.belegung.find(b=>b.einrId===e.id&&new Date(b.bis).getTime()>n)}
+const LT={grenze:{n:'Reviergrenze',c:'#ff7a1a',w:3,d:'8 6',f:.04,zu:true},teil:{n:'Revierteil-Fläche',c:'#ffd23f',w:2,d:'4 6',f:.08,zu:true},weg:{n:'Weg / Pirschpfad',c:'#e8d3a8',w:3,d:null,f:0,zu:false},sonst:{n:'Sonstige Linie',c:'#ffffff',w:2,d:'2 6',f:0,zu:false}};
+let selL=null;
+function hit(pts,zu,id){L.polyline(zu?pts.concat([pts[0]]):pts,{weight:22,opacity:0}).addTo(lay).on('click',ev=>{if(drawing)return;L.DomEvent.stopPropagation(ev);openLinie(id)})}
+const lenM=pts=>{let m=0;for(let i=1;i<pts.length;i++)m+=dist(pts[i-1],pts[i]);return m};
+const lenTxt=m=>m>=1000?(m/1000).toFixed(2).replace('.',',')+' km':Math.round(m)+' m';
+function openLinie(id){
+  const r=rev();let l,pts;
+  if(id==='alt'){pts=grenze(r);l={id:'alt',typ:'grenze',name:'Reviergrenze',by:r.by}}else{l=(r.linien||[]).find(x=>x.id===id);if(!l)return;pts=l.punkte.map(p=>[p.lat,p.lng])}
+  const t=LT[l.typ]||LT.sonst;selL=id;draw();
+  sheet(t.n,'<h2>'+esc(l.name||t.n)+'</h2><div class="mut">'+t.n+' · '+pts.length+' Punkte · '+lenTxt(lenM(t.zu?pts.concat([pts[0]]):pts))+(t.zu?' Umfang':'')+(l.by?' · von '+esc(l.by):'')+'</div><p class="mut">Die Linie ist auf der Karte dicker hervorgehoben.</p>'+
+  '<div class="row" style="margin-top:12px">'+(id!=='alt'?'<button class="sec" id="lnRen">Umbenennen</button>':'')+'<button class="warn" id="lnDel">Linie löschen</button></div>',()=>{
+    if($('#lnRen'))$('#lnRen').onclick=()=>needAdmin(()=>ask('Name','',[{l:'Name',v:l.name}],x=>{upd('reviere',r.id,{linien:(r.linien||[]).map(y=>y.id===id?Object.assign({},y,{name:x[0]}):y)});close()}));
+    $('#lnDel').onclick=()=>needAdmin(()=>sheet('Löschen?','<p>„'+esc(l.name||t.n)+'“ wirklich löschen?</p><div class="row"><button class="sec" id="dNo">Abbrechen</button><button class="warn" id="dYes">Löschen</button></div>',()=>{$('#dNo').onclick=()=>openLinie(id);$('#dYes').onclick=()=>{upd('reviere',r.id,id==='alt'?{grenze:[]}:{linien:(r.linien||[]).filter(y=>y.id!==id)});selL=null;close();toast('Linie gelöscht')}}));
+  });
+}
 function draw(){
   lay.clearLayers();if(grenzeL){map.removeLayer(grenzeL);grenzeL=null}
   const r=rev();
@@ -302,7 +317,9 @@ function draw(){
   $('#title').textContent=r?r.name:'Revier';
   $('#userBtn').textContent=S.name||'…';
   if(!r)return;
-  const g=grenze(r);if(g.length>2)grenzeL=L.polygon(g,{color:'#ff7a1a',weight:3,fillOpacity:.04,dashArray:'8 6'}).addTo(map);
+  const g=grenze(r);if(g.length>2){grenzeL=L.polygon(g,{color:'#ff7a1a',weight:selL==='alt'?6:3,fillOpacity:.04,dashArray:'8 6'}).addTo(map);hit(g,true,'alt')}
+  for(const l of r.linien||[]){const t=LT[l.typ]||LT.sonst,pts=l.punkte.map(p=>[p.lat,p.lng]),w=selL===l.id?t.w+4:t.w;
+    (t.zu?L.polygon(pts,{color:t.c,weight:w,dashArray:t.d,fillOpacity:t.f}):L.polyline(pts,{color:t.c,weight:w,dashArray:t.d})).addTo(lay);hit(pts,t.zu,l.id)}
   for(const e of S.einr){
     const t=TYPEN[e.typ]||TYPEN.hochsitz,b=belegt(e);
     const ic=L.divIcon({className:'',iconSize:[34,34],iconAnchor:[17,17],html:'<div class="pin '+windOk(e)+'" style="background:'+t.c+'">'+t.s+(b?'<span class="bel">belegt</span>':'')+'</div>'});
@@ -363,7 +380,7 @@ function sun(){
 let rec=null;
 function stopRec(){if(rec){try{rec.stop()}catch(e){}rec=null}}
 function sheet(title,html,after){$('#sheetTitle').textContent=title;$('#sheetBody').innerHTML=html;$('#sheet').classList.add('open');$('#veil').classList.remove('hidden');$('#sheetBody').scrollTop=0;if(after)after()}
-function close(){$('#sheet').classList.remove('open');$('#veil').classList.add('hidden');stopRec()}
+function close(){if(selL){selL=null;setTimeout(draw,0)}$('#sheet').classList.remove('open');$('#veil').classList.add('hidden');stopRec()}
 $('#sheetClose').onclick=close;$('#veil').onclick=close;
 function ask(title,text,fields,ok){
   sheet(title,'<p>'+text+'</p>'+fields.map((f,i)=>'<label for="q'+i+'">'+esc(f.l)+'</label><input id="q'+i+'" type="'+(f.t||'text')+'" value="'+esc(f.v??'')+'">').join('')+'<div class="row" style="margin-top:14px"><button class="sec" id="qNo">Abbrechen</button><button id="qOk">OK</button></div>',()=>{
@@ -440,10 +457,10 @@ function place(text,cb){
   $('#pNo').onclick=end;$('#pOk').onclick=()=>{const c=map.getCenter();end();cb(c)};
 }
 $('#fAdd').onclick=()=>{if(!rev())return toast('Noch kein Revier');sheet('Auf der Karte setzen','<div class="list">'+
-  [['einr','Reviereinrichtung','Sitz, Kirrung, Wildacker … (Verantwortliche)'],['sichtung','Sichtung','Wild beobachtet, ohne Abschuss'],['anschuss','Anschuss','Für die Nachsuche markieren'],['schaden','Wildschaden','Schaden auf Fläche festhalten'],['grenze','Reviergrenze zeichnen','Punkt für Punkt (Verantwortliche)']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-o="'+o[0]+'"><b>'+o[1]+'</b><div class="mut">'+o[2]+'</div></button>').join('')+'</div>',()=>{
+  [['einr','Reviereinrichtung','Sitz, Kirrung, Wildacker … (Verantwortliche)'],['sichtung','Sichtung','Wild beobachtet, ohne Abschuss'],['anschuss','Anschuss','Für die Nachsuche markieren'],['schaden','Wildschaden','Schaden auf Fläche festhalten'],['grenze','Linie zeichnen','Grenze, Weg oder Revierteil (Verantwortliche)']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-o="'+o[0]+'"><b>'+o[1]+'</b><div class="mut">'+o[2]+'</div></button>').join('')+'</div>',()=>{
   document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const o=b.dataset.o;close();
     if(o==='einr')needAdmin(()=>place('Neue Einrichtung',c=>einrForm(null,c)));
-    else if(o==='grenze')needAdmin(grenzeZeichnen);
+    else if(o==='grenze')needAdmin(linieWahl);
     else place(MK[o].n+' setzen',c=>markerForm(o,c));
   });
 })};
@@ -478,7 +495,22 @@ function openMarker(id){
 }
 
 /* ---------- Grenze zeichnen ---------- */
-function grenzeZeichnen(){
+let drawing=false;
+function linieWahl(){sheet('Linie zeichnen','<div class="list">'+Object.entries(LT).map(([k,t])=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-lt="'+k+'"><b>'+t.n+'</b><div class="mut">'+(t.zu?'geschlossene Fläche':'offene Linie')+'</div></button>').join('')+'</div><p class="mut">Jede Linie kannst du später antippen, umbenennen oder löschen.</p>',()=>document.querySelectorAll('[data-lt]').forEach(b=>b.onclick=()=>{close();linieZeichnen(b.dataset.lt)}))}
+function linieZeichnen(typ){
+  const t=LT[typ];drawing=true;
+  const pts=[];const pl=L.polyline([],{color:t.c,weight:4}).addTo(map);
+  const bar=$('#drawbar');bar.classList.remove('hidden');
+  const clk=e=>{pts.push(e.latlng);upd2()};
+  const end=()=>{drawing=false;map.off('click',clk);map.removeLayer(pl);bar.classList.add('hidden')};
+  const upd2=()=>{pl.setLatLngs(pts);bar.innerHTML='<div style="margin-bottom:8px">'+t.n+': auf die Karte tippen, Punkt für Punkt. <b>'+pts.length+' Punkte</b></div><div class="row"><button class="sec" id="gNo">Abbrechen</button><button class="sec" id="gUndo">Zurück</button><button id="gOk">Fertig</button></div>';
+    $('#gNo').onclick=end;$('#gUndo').onclick=()=>{pts.pop();upd2()};
+    $('#gOk').onclick=()=>{const min=t.zu?3:2;if(pts.length<min){toast('Mindestens '+min+' Punkte');return}const P=pts.map(p=>({lat:+p.lat.toFixed(6),lng:+p.lng.toFixed(6)}));end();
+      ask('Name der Linie','Z. B. „Außengrenze“, „Weg am Knick“, „Revierteil Nord“.',[{l:'Name',v:t.n}],x=>{const r=rev();upd('reviere',r.id,{linien:(r.linien||[]).concat([{id:Date.now().toString(36),typ,name:x[0]||t.n,punkte:P,by:S.name,at:new Date().toISOString()}])});close();toast('Gespeichert')})}};
+  map.on('click',clk);upd2();
+}
+function grenzeZeichnen(){linieZeichnen('grenze')}
+function grenzeAlt(){
   const pts=[];const pl=L.polyline([],{color:'#ff7a1a',weight:3}).addTo(map);
   const bar=$('#drawbar');bar.classList.remove('hidden');
   const clk=e=>{pts.push(e.latlng);upd2()};
@@ -613,7 +645,7 @@ function mehr(){
   sheet('Mehr','<h2>'+esc(r?r.name:'Revier')+'</h2><div class="mut">Angemeldet als '+esc(S.name)+(S.verant?' (Verantwortlicher)':'')+'</div>'+
   '<h3>Sichtungen, Anschüsse, Schäden</h3>'+(mk.length?'<div class="list">'+mk.slice(0,25).map(m=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-m="'+esc(m.id)+'"><b>'+(MK[m.typ]||{n:m.typ}).n+(m.wild?' – '+esc(m.wild):'')+'</b><div class="mut">'+esc(m.by)+', '+fmt(m.at)+'</div></button>').join('')+'</div>':'<p class="mut">Noch nichts eingetragen. Über das „+“ auf der Karte.</p>')+
   '<h3>Verwaltung (Verantwortliche)</h3><div class="list">'+
-  [['mitglieder','Mitjäger verwalten'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Reviergrenze neu zeichnen'],['grenzeDel','Reviergrenze löschen'],['codes','Beitrittscode / Passwort ändern'],['neu','Weiteres Revier anlegen'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>'+
+  [['mitglieder','Mitjäger verwalten'],['teile','Revierteile bearbeiten'],['soll','Abschussplan (Soll) festlegen'],['grenze','Linie zeichnen (Grenze, Weg, Revierteil)'],['grenzeDel','Alte Einzel-Grenze löschen'],['codes','Beitrittscode / Passwort ändern'],['neu','Weiteres Revier anlegen'],['bsp','Beispiel-Einrichtungen löschen']].map(o=>'<button class="sec card" style="width:100%;text-align:left;display:block" data-v="'+o[0]+'">'+o[1]+'</button>').join('')+'</div>'+
   '<h3>Datensicherung</h3><button class="sec" id="xExp" style="width:100%">Alle Daten dieses Reviers herunterladen</button>'+
   '<p class="mut">Daten liegen in der gemeinsamen Datenbank (Firebase, Frankfurt) und werden bei schlechtem Empfang später automatisch abgeglichen.</p>'+
   '<button class="sec" id="xOut" style="width:100%">Abmelden</button>',()=>{
@@ -628,7 +660,7 @@ async function verw(v){
   if(!r&&v!=='neu'&&v!=='codes'&&v!=='mitglieder')return toast('Noch kein Revier');
   if(v==='teile')ask('Revierteile','Mit Komma trennen.',[{l:'Revierteile',v:(r.teile||[]).join(', ')}],x=>{let t=x[0].split(',').map(s=>s.trim()).filter(Boolean);if(!t.length)t=['Revier'];upd('reviere',r.id,{teile:t});close();toast('Gespeichert')});
   else if(v==='soll'){const ws=['Rehwild','Schwarzwild','Damwild','Rotwild','Fuchs'];ask('Abschussplan','Soll je Wildart für das laufende Jagdjahr (leer = kein Plan).',ws.map(w=>({l:w,t:'number',v:(r.soll||{})[w]||''})),x=>{const s={};ws.forEach((w,i)=>{if(x[i])s[w]=+x[i]});upd('reviere',r.id,{soll:s});close();toast('Gespeichert')})}
-  else if(v==='grenze'){close();grenzeZeichnen()}
+  else if(v==='grenze')linieWahl();
   else if(v==='grenzeDel')sheet('Grenze löschen?','<p>Die eingezeichnete Grenze von „'+esc(r.name)+'“ entfernen? Einrichtungen und Strecke bleiben erhalten.</p><div class="row"><button class="sec" id="gdNo">Abbrechen</button><button class="warn" id="gdYes">Löschen</button></div>',()=>{$('#gdNo').onclick=mehr;$('#gdYes').onclick=()=>{upd('reviere',r.id,{grenze:[]});close();toast('Grenze gelöscht')}});
   else if(v==='codes')ask('Codes ändern','Leer lassen = nicht ändern. Bereits beigetretene Mitjäger behalten ihren Zugang.',[{l:'Neuer Beitrittscode (für alle Mitjäger)'},{l:'Neues Verantwortlichen-Passwort'}],x=>{const d={};if(x[0])d.beitrittscode=x[0];if(x[1])d.verantwortlich=x[1];if(!Object.keys(d).length)return close();if(Object.values(d).some(s=>s.length<4))return toast('Mindestens 4 Zeichen');db.collection('geheim').doc('zugang').set(d,{merge:true}).then(()=>toast('Geändert')).catch(fehler);close()});
   else if(v==='neu')ask('Neues Revier','Das neue Revier startet an der aktuellen Kartenmitte.',[{l:'Name'}],x=>{if(!x[0])return toast('Name fehlt');const c=map.getCenter();const ref=db.collection('reviere').doc();ref.set(Object.assign({name:x[0],center:{lat:c.lat,lng:c.lng},zoom:map.getZoom(),teile:['Nord','Süd'],grenze:[],soll:{}},meta())).catch(fehler);S.cur=ref.id;lsSet('revier.cur',ref.id);later(()=>{listenRevier();draw()});close();toast('Revier angelegt')});
