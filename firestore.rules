@@ -1,0 +1,65 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function angemeldet() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function geheim() { return get(/databases/$(database)/documents/geheim/zugang).data; }
+    function mitglied() { return angemeldet() && exists(/databases/$(database)/documents/beitritt/$(uid())); }
+    function verantwortlich() { return mitglied() && exists(/databases/$(database)/documents/freischalten/$(uid())); }
+    function eigen() { return resource.data.byUid == uid(); }
+    function neuEigen() { return request.resource.data.byUid == uid(); }
+
+    // Beitrittscode und Verantwortlichen-Passwort: niemand kann sie lesen
+    match /geheim/{d} {
+      allow read: if false;
+      allow write: if verantwortlich();
+    }
+    // Beitritt nur mit richtigem Beitrittscode
+    match /beitritt/{u} {
+      allow read: if angemeldet() && (u == uid() || verantwortlich());
+      allow create: if angemeldet() && u == uid() && request.resource.data.code == geheim().beitrittscode;
+      allow delete: if verantwortlich();
+    }
+    // Verantwortliche nur mit richtigem Verantwortlichen-Passwort
+    match /freischalten/{u} {
+      allow read: if angemeldet() && (u == uid() || verantwortlich());
+      allow create: if mitglied() && u == uid() && request.resource.data.pw == geheim().verantwortlich;
+      allow delete: if verantwortlich() || (angemeldet() && u == uid());
+    }
+    match /users/{u} {
+      allow read: if mitglied() || (angemeldet() && u == uid());
+      allow write: if angemeldet() && u == uid();
+    }
+    match /reviere/{d} {
+      allow read: if mitglied();
+      allow write: if verantwortlich();
+    }
+    // Einrichtungen: anlegen/löschen/verschieben nur Verantwortliche, Wind & Notizen alle
+    match /einr/{d} {
+      allow read: if mitglied();
+      allow create, delete: if verantwortlich();
+      allow update: if verantwortlich() || (mitglied() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['wind', 'notiz', 'editBy', 'editAt']));
+    }
+    match /strecke/{d} {
+      allow read: if mitglied();
+      allow create: if mitglied() && neuEigen();
+      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+    }
+    match /arbeiten/{d} {
+      allow read, update: if mitglied();
+      allow create: if mitglied() && neuEigen();
+      allow delete: if mitglied() && (eigen() || verantwortlich());
+    }
+    match /belegung/{d} {
+      allow read: if mitglied();
+      allow create: if mitglied() && neuEigen();
+      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+    }
+    match /marker/{d} {
+      allow read: if mitglied();
+      allow create: if mitglied() && neuEigen();
+      allow update, delete: if mitglied() && (eigen() || verantwortlich());
+    }
+  }
+}
